@@ -5,9 +5,13 @@ import { Campamento } from '../entities/campamento.entity';
 import { CampamentoParticipante } from '../entities/campamento-participante.entity';
 import { BonificacionesService } from '../../bonificaciones/bonificaciones.service';
 import { MovimientosService } from '../../movimientos/movimientos.service';
+import { CajasService } from '../../cajas/cajas.service';
+import { Movimiento } from '../../movimientos/entities/movimiento.entity';
 import {
   AplicarPrecioCampamento,
   ConceptoMovimiento,
+  EstadoPago,
+  MedioPago,
   PersonaType,
   TipoMovimiento,
 } from '../../../common/enums';
@@ -32,7 +36,14 @@ describe('CambioPrecioCampamentoService', () => {
     revertirConManager: jest.fn(),
     otorgarConManager: jest.fn(),
   };
-  const movimientosService = { findByRelatedEntity: jest.fn() };
+  const movimientosService = {
+    findByRelatedEntity: jest.fn(),
+    createWithManager: jest.fn(),
+  };
+  const cajasService = {
+    findCajaGrupo: jest.fn(),
+    getOrCreateCajaPersonalConManager: jest.fn(),
+  };
   const dataSource = {
     transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
   };
@@ -40,6 +51,7 @@ describe('CambioPrecioCampamentoService', () => {
     campamentoRepository as never,
     bonificaciones as unknown as BonificacionesService,
     movimientosService as unknown as MovimientosService,
+    cajasService as unknown as CajasService,
     dataSource as unknown as DataSource,
   );
 
@@ -99,6 +111,15 @@ describe('CambioPrecioCampamentoService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    cajasService.findCajaGrupo.mockResolvedValue({ id: 'caja-grupo' });
+    cajasService.getOrCreateCajaPersonalConManager.mockImplementation(
+      (_m: unknown, { propietarioId }: { propietarioId: string }) =>
+        Promise.resolve({ id: `caja-personal-${propietarioId}` }),
+    );
+    let seq = 0;
+    movimientosService.createWithManager.mockImplementation(() =>
+      Promise.resolve({ id: `mov-${++seq}` }),
+    );
   });
 
   it('sin precios lanza SIN_PRECIO', async () => {
@@ -237,16 +258,117 @@ describe('CambioPrecioCampamentoService', () => {
     expect(r.ajustes).toEqual([]);
   });
 
-  it('excedente > 0 lanza y no escribe nada', async () => {
-    armar([
-      { id: 'p1', A: 400, B: 0, T: 400 },
-      { id: 'p2', A: 400, B: 0, T: 0 },
-    ]);
-    await expect(
-      aplicar({ costoPorPersona: 300, aplicarA: TODOS }),
-    ).rejects.toThrow(/Nombre p1/);
-    expect(manager.update).not.toHaveBeenCalled();
-    expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+  describe('excedente a cuenta personal', () => {
+    const movBase = {
+      concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+      medioPago: MedioPago.SALDO_PERSONAL,
+      estadoPago: EstadoPago.PAGADO,
+      campamentoId: CAMP_ID,
+      responsableId: 'p1',
+      monto: 100,
+      descripcion: 'Excedente campamento "Verano" por cambio de precio',
+      requiereComprobante: false,
+    };
+
+    it('400->300 con T400: crea egreso grupo e ingreso personal linkeados', async () => {
+      armar([{ id: 'p1', A: 400, B: 0, T: 400 }]);
+      const r = await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+      expect(r.ajustes[0].acreditadoACuenta).toBe(100);
+      expect(movimientosService.createWithManager).toHaveBeenNthCalledWith(
+        1,
+        manager,
+        expect.objectContaining({
+          ...movBase,
+          cajaId: 'caja-grupo',
+          tipo: TipoMovimiento.EGRESO,
+        }),
+        'u1',
+      );
+      expect(movimientosService.createWithManager).toHaveBeenNthCalledWith(
+        2,
+        manager,
+        expect.objectContaining({
+          ...movBase,
+          cajaId: 'caja-personal-p1',
+          tipo: TipoMovimiento.INGRESO,
+        }),
+        'u1',
+      );
+      expect(manager.update).toHaveBeenCalledWith(Movimiento, 'mov-1', {
+        movimientoRelacionadoId: 'mov-2',
+      });
+      expect(manager.update).toHaveBeenCalledWith(Movimiento, 'mov-2', {
+        movimientoRelacionadoId: 'mov-1',
+      });
+    });
+
+    it('400->100 con B200 T200: revierte, no otorga y acredita 100', async () => {
+      armar([{ id: 'p1', A: 400, B: 200, T: 200 }]);
+      const r = await aplicar({ costoPorPersona: 100, aplicarA: TODOS });
+      expect(bonificaciones.revertirConManager).toHaveBeenCalledWith(
+        manager,
+        'egreso-p1',
+      );
+      expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+      expect(r.ajustes[0]).toMatchObject({
+        devueltoAlFondo: 200,
+        acreditadoACuenta: 100,
+      });
+      expect(movimientosService.createWithManager).toHaveBeenCalledTimes(2);
+    });
+
+    it('resuelve la caja personal con el manager (la crea si falta)', async () => {
+      armar([{ id: 'p1', A: 400, B: 0, T: 400 }]);
+      await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+      expect(
+        cajasService.getOrCreateCajaPersonalConManager,
+      ).toHaveBeenCalledWith(manager, {
+        propietarioId: 'p1',
+        nombrePropietario: 'Nombre p1',
+      });
+    });
+
+    it('sin excedente no crea movimientos', async () => {
+      armar([{ id: 'p1', A: 400, B: 100, T: 200 }]);
+      await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+      expect(movimientosService.createWithManager).not.toHaveBeenCalled();
+    });
+
+    describe('agrupación con excedente', () => {
+      const dto = { costoPorPersona: 300, aplicarA: TODOS };
+      const partes: PartSpec[] = [
+        { id: 'a1', tipo: PersonaType.AGRUPACION, A: 400, B: 0, T: 400 },
+        { id: 'p2', A: 400, B: 0, T: 400 },
+      ];
+
+      it('aplicar lanza 400 con el nombre y no escribe nada', async () => {
+        armar(partes);
+        await expect(aplicar(dto)).rejects.toThrow(
+          new BadRequestException(
+            'No se puede acreditar el excedente a Nombre a1: las agrupaciones no tienen cuenta personal.',
+          ),
+        );
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(movimientosService.createWithManager).not.toHaveBeenCalled();
+        expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+        expect(
+          cajasService.getOrCreateCajaPersonalConManager,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('previsualizar lanza el mismo error', async () => {
+        armar(partes);
+        await expect(service.previsualizar(CAMP_ID, dto)).rejects.toThrow(
+          /Nombre a1/,
+        );
+      });
+
+      it('agrupación sin excedente no bloquea', async () => {
+        armar([{ id: 'a1', tipo: PersonaType.AGRUPACION, A: 400, B: 0, T: 0 }]);
+        const r = await aplicar(dto);
+        expect(r.ajustes).toHaveLength(1);
+      });
+    });
   });
 
   it('previsualizar devuelve los mismos ajustes que aplicar sin transacción', async () => {

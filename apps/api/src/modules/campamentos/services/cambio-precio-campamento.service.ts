@@ -12,9 +12,11 @@ import { CampamentoParticipante } from '../entities/campamento-participante.enti
 import { Movimiento } from '../../movimientos/entities/movimiento.entity';
 import { BonificacionesService } from '../../bonificaciones/bonificaciones.service';
 import { MovimientosService } from '../../movimientos/movimientos.service';
+import { CajasService } from '../../cajas/cajas.service';
 import {
   AplicarPrecioCampamento,
   ConceptoMovimiento,
+  PersonaType,
   TipoMovimiento,
 } from '../../../common/enums';
 import { roundCents } from '../../../common/utils/money.util';
@@ -29,6 +31,7 @@ import {
   resolverPrecioNuevo,
 } from '../helpers/cambio-precio';
 import { aporteNetoPorPersona } from '../helpers/aporte-campamento';
+import { construirMovimientosExcedente } from '../helpers/excedente-movimientos';
 
 interface AplicarCambioPrecioParams {
   campamentoId: string;
@@ -50,6 +53,8 @@ export class CambioPrecioCampamentoService {
     private readonly bonificacionesService: BonificacionesService,
     @Inject(forwardRef(() => MovimientosService))
     private readonly movimientosService: MovimientosService,
+    @Inject(forwardRef(() => CajasService))
+    private readonly cajasService: CajasService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -68,7 +73,7 @@ export class CambioPrecioCampamentoService {
       campamentoId,
     );
     const ajustes = this.construirAjustes(campamento, movimientos, dto);
-    this.validarAjustes(ajustes, movimientos);
+    this.validarAjustes(ajustes, movimientos, campamento);
     return this.armarResultado(false, campamento, dto, ajustes);
   }
 
@@ -87,7 +92,7 @@ export class CambioPrecioCampamentoService {
         where: { campamentoId },
       });
       const ajustes = this.construirAjustes(campamento, movimientos, dto);
-      this.validarAjustes(ajustes, movimientos);
+      this.validarAjustes(ajustes, movimientos, campamento);
 
       await this.actualizarCostos(manager, campamento.id, dto);
       for (const ajuste of ajustes) {
@@ -119,8 +124,9 @@ export class CambioPrecioCampamentoService {
   private validarAjustes(
     ajustes: AjusteConParticipante[],
     movimientos: Movimiento[],
+    campamento: Campamento,
   ): void {
-    this.validarSinExcedente(ajustes);
+    this.validarExcedenteAgrupaciones(ajustes, campamento);
     this.validarEgresosPrevios(ajustes, movimientos);
   }
 
@@ -156,13 +162,26 @@ export class CambioPrecioCampamentoService {
     );
   }
 
-  private validarSinExcedente(ajustes: AjusteConParticipante[]): void {
+  private validarExcedenteAgrupaciones(
+    ajustes: AjusteConParticipante[],
+    campamento: Campamento,
+  ): void {
+    const tipoPorPersona = new Map(
+      (campamento.participantes ?? []).map((p) => [
+        p.personaId,
+        p.persona.tipo,
+      ]),
+    );
     const nombres = ajustes
-      .filter((a) => a.dto.acreditadoACuenta > 0)
+      .filter(
+        (a) =>
+          a.dto.acreditadoACuenta > 0 &&
+          tipoPorPersona.get(a.dto.personaId) === PersonaType.AGRUPACION,
+      )
       .map((a) => a.dto.nombre);
     if (nombres.length > 0) {
       throw new BadRequestException(
-        CAMBIO_PRECIO_MESSAGES.EXCEDENTE_NO_SOPORTADO(nombres),
+        CAMBIO_PRECIO_MESSAGES.AGRUPACION_CON_EXCEDENTE(nombres),
       );
     }
   }
@@ -259,6 +278,57 @@ export class CambioPrecioCampamentoService {
     await manager.update(CampamentoParticipante, ajuste.participanteId, {
       montoAsignado: a.montoAsignadoNuevo,
       montoBonificado: a.montoBonificadoNuevo,
+    });
+    if (a.acreditadoACuenta > 0) {
+      await this.acreditarExcedenteConManager(manager, {
+        personaId: a.personaId,
+        nombrePersona: a.nombre,
+        campamentoId: campamento.id,
+        monto: a.acreditadoACuenta,
+        descripcion: `Excedente campamento "${campamento.nombre}" por cambio de precio`,
+        registradoPorId,
+      });
+    }
+  }
+
+  /** Mueve el excedente de la caja grupo a la cuenta personal (par linkeado). */
+  private async acreditarExcedenteConManager(
+    manager: EntityManager,
+    params: {
+      personaId: string;
+      nombrePersona: string;
+      campamentoId: string;
+      monto: number;
+      descripcion: string;
+      registradoPorId?: string;
+    },
+  ): Promise<void> {
+    const cajaGrupo = await this.cajasService.findCajaGrupo();
+    const cajaPersonal =
+      await this.cajasService.getOrCreateCajaPersonalConManager(manager, {
+        propietarioId: params.personaId,
+        nombrePropietario: params.nombrePersona,
+      });
+    const { egreso, ingreso } = construirMovimientosExcedente({
+      ...params,
+      cajaGrupoId: cajaGrupo.id,
+      cajaPersonalId: cajaPersonal.id,
+    });
+    const egresoCreado = await this.movimientosService.createWithManager(
+      manager,
+      egreso,
+      params.registradoPorId,
+    );
+    const ingresoCreado = await this.movimientosService.createWithManager(
+      manager,
+      ingreso,
+      params.registradoPorId,
+    );
+    await manager.update(Movimiento, egresoCreado.id, {
+      movimientoRelacionadoId: ingresoCreado.id,
+    });
+    await manager.update(Movimiento, ingresoCreado.id, {
+      movimientoRelacionadoId: egresoCreado.id,
     });
   }
 

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { CajasService } from './cajas.service';
 import { Caja } from './entities/caja.entity';
@@ -882,6 +882,72 @@ describe('CajasService', () => {
 
       expect(caja).toEqual(mockCajaPersonal);
       expect(dataSource.query).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getOrCreateCajaPersonalConManager', () => {
+    const buildManager = () => {
+      const repo = {
+        findOne: jest.fn(),
+        create: jest.fn((x: Partial<Caja>) => x),
+        save: jest.fn((x: Partial<Caja>) => Promise.resolve(x)),
+      };
+      const manager = {
+        getRepository: jest.fn().mockReturnValue(repo),
+        query: jest.fn(),
+      };
+      return {
+        repo,
+        manager: manager as unknown as EntityManager,
+        raw: manager,
+      };
+    };
+
+    it('devuelve la caja existente sin escribir ni consultar el tipo', async () => {
+      const { repo, manager, raw } = buildManager();
+      repo.findOne.mockResolvedValue(mockCajaPersonal);
+
+      const caja = await service.getOrCreateCajaPersonalConManager(manager, {
+        propietarioId: 'persona-uuid',
+      });
+
+      expect(caja).toEqual(mockCajaPersonal);
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(raw.query).not.toHaveBeenCalled();
+      expect(cajaRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('crea la caja a través del manager si no existe', async () => {
+      const { repo, manager, raw } = buildManager();
+      repo.findOne.mockResolvedValue(null);
+      raw.query.mockResolvedValue([{ tipo: PersonaType.PROTAGONISTA }]);
+
+      const caja = await service.getOrCreateCajaPersonalConManager(manager, {
+        propietarioId: 'p1',
+        nombrePropietario: 'Juan Scout',
+      });
+
+      expect(repo.save).toHaveBeenCalledWith({
+        tipo: CajaType.PERSONAL,
+        propietarioId: 'p1',
+        nombre: 'Cuenta Personal - Juan Scout',
+      });
+      expect(caja.nombre).toBe('Cuenta Personal - Juan Scout');
+      expect(cajaRepository.save).not.toHaveBeenCalled();
+      expect(dataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('rechaza a una agrupación sin crear la caja', async () => {
+      const { repo, manager, raw } = buildManager();
+      repo.findOne.mockResolvedValue(null);
+      raw.query.mockResolvedValue([{ tipo: PersonaType.AGRUPACION }]);
+
+      await expect(
+        service.getOrCreateCajaPersonalConManager(manager, {
+          propietarioId: 'agr',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repo.save).not.toHaveBeenCalled();
     });
   });
 });

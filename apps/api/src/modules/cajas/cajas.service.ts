@@ -6,7 +6,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { nowInstant } from '@scout/shared/time';
 import { Caja } from './entities/caja.entity';
 import {
@@ -330,32 +330,67 @@ export class CajasService {
     propietarioId: string,
     nombrePropietario?: string,
   ): Promise<Caja> {
-    let caja = await this.findCajaPersonal(propietarioId);
-    if (caja) {
-      return caja;
+    return this.resolverCajaPersonal({
+      repository: this.cajaRepository,
+      query: (sql, params) => this.dataSource.query(sql, params),
+      propietarioId,
+      nombrePropietario,
+    });
+  }
+
+  /**
+   * Igual que getOrCreateCajaPersonal pero leyendo/creando a través del
+   * manager de una transacción abierta: si la transacción falla, la caja
+   * recién creada se revierte junto con el resto.
+   */
+  async getOrCreateCajaPersonalConManager(
+    manager: EntityManager,
+    params: { propietarioId: string; nombrePropietario?: string },
+  ): Promise<Caja> {
+    return this.resolverCajaPersonal({
+      repository: manager.getRepository(Caja),
+      query: (sql, queryParams) => manager.query(sql, queryParams),
+      ...params,
+    });
+  }
+
+  private async resolverCajaPersonal(params: {
+    repository: Repository<Caja>;
+    query: (sql: string, params: unknown[]) => Promise<{ tipo: PersonaType }[]>;
+    propietarioId: string;
+    nombrePropietario?: string;
+  }): Promise<Caja> {
+    const { repository, query, propietarioId, nombrePropietario } = params;
+    const existente = await repository.findOne({
+      where: { tipo: CajaType.PERSONAL, propietarioId },
+      relations: ['propietario'],
+    });
+    if (existente) {
+      return existente;
     }
 
-    await this.assertPuedeTenerCajaPersonal(propietarioId);
+    await this.assertPuedeTenerCajaPersonal(query, propietarioId);
 
-    caja = this.cajaRepository.create({
+    const caja = repository.create({
       tipo: CajaType.PERSONAL,
       propietarioId,
       nombre: nombrePropietario
         ? `Cuenta Personal - ${nombrePropietario}`
         : undefined,
     });
-    return this.cajaRepository.save(caja);
+    return repository.save(caja);
   }
 
   /**
-   * Consulta el tipo por dataSource en vez de inyectar PersonasService: ese
+   * Consulta el tipo por query directa en vez de inyectar PersonasService: ese
    * servicio ya depende de CajasService y la inyección cruzada agregaría otro
    * forwardRef sólo para leer una columna.
    */
   private async assertPuedeTenerCajaPersonal(
+    query: (sql: string, params: unknown[]) => Promise<{ tipo: PersonaType }[]>,
     propietarioId: string,
   ): Promise<void> {
-    const rows: { tipo: PersonaType }[] = await this.dataSource.query(
+    const rows = await query(
       `SELECT "tipo" FROM "personas" WHERE "id" = $1 AND "deletedAt" IS NULL`,
       [propietarioId],
     );
