@@ -66,7 +66,11 @@ const pagoParticipanteSchema = z.object({
   monto: z.number(),
   medioPago: medioPagoSchema,
   tipo: tipoMovimientoSchema,
-  /** `campamento_pago` = pago real; `bonificacion_*` no suman a totalPagado. */
+  /**
+   * `campamento_pago` = pago real (suma a totalPagado); `campamento_excedente`
+   * (egreso) = excedente devuelto a la cuenta personal (resta);
+   * `bonificacion_*` no afectan totalPagado.
+   */
   concepto: conceptoMovimientoSchema,
 });
 

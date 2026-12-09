@@ -42,8 +42,8 @@ para cambiar `costoPorPersona`/`costoEducadores` (`PATCH /campamentos/:id` los r
 
 | Símbolo | Para qué | Consumidores |
 | --- | --- | --- |
-| `CambioPrecioCampamentoService.preview(id, dto)` | `POST /campamentos/:id/cambio-precio/preview`: calcula devoluciones al fondo solidario y excedentes a cuenta personal sin escribir nada. | `CampamentosController` |
-| `CambioPrecioCampamentoService.aplicar(id, dto)` | `POST /campamentos/:id/cambio-precio`: aplica precio nuevo (`aplicarA`: `solo_nuevos` / `todos`) y los movimientos de ajuste en **una** transacción; agrupación con excedente → 400. | `CampamentosController` |
+| `CambioPrecioCampamentoService.previsualizar(id, dto)` | `POST /campamentos/:id/cambio-precio/preview`: calcula devoluciones al fondo solidario y excedentes a cuenta personal sin escribir nada. | `CampamentosController` |
+| `CambioPrecioCampamentoService.aplicar({ campamentoId, dto, registradoPorId })` | `POST /campamentos/:id/cambio-precio`: aplica precio nuevo (`aplicarA`: `solo_nuevos` / `todos`) y los movimientos de ajuste en **una** transacción; agrupación con excedente → 400. | `CampamentosController` |
 | `CajasService.getOrCreateCajaPersonalConManager(manager, { propietarioId, nombrePropietario? })` | Caja personal dentro de una transacción abierta (si falla, la caja creada se revierte con el resto). | cambio de precio |
 
 ## Backend: auth
