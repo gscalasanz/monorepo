@@ -33,6 +33,7 @@
     "inscripcion_pago_scout_argentina",
     "campamento_pago",
     "campamento_gasto",
+    "campamento_excedente",
     "evento_venta_ingreso",
     "evento_venta_gasto",
     "evento_venta_recupero_costo",

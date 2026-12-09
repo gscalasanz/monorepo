@@ -22,6 +22,10 @@ export const ConceptoMovimiento = {
   CAMPAMENTO_PAGO: 'campamento_pago',
   /** Egreso: gasto del campamento. */
   CAMPAMENTO_GASTO: 'campamento_gasto',
+  /**
+   * Par linkeado: EGRESO caja grupo + INGRESO caja personal, ambos con `campamentoId`. Solo el EGRESO resta del aporte del participante; el INGRESO no es recaudación del campamento.
+   */
+  CAMPAMENTO_EXCEDENTE: 'campamento_excedente',
 
   // Eventos de venta
   /** Ingreso: ganancia (margen) de la venta. */

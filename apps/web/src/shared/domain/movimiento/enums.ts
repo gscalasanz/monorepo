@@ -19,8 +19,21 @@ import {
 } from '@scout/shared/enums';
 
 export { VENTA_DERIVED_CONCEPTOS };
-export { CATEGORIA_MOVIMIENTO, CONCEPTO_MOVIMIENTO, ESTADO_PAGO, FILTRO_MOVIMIENTOS, MEDIO_PAGO, TIPO_MOVIMIENTO };
-export type { CategoriaMovimiento, ConceptoMovimiento, EstadoPago, MedioPago, TipoMovimiento };
+export {
+  CATEGORIA_MOVIMIENTO,
+  CONCEPTO_MOVIMIENTO,
+  ESTADO_PAGO,
+  FILTRO_MOVIMIENTOS,
+  MEDIO_PAGO,
+  TIPO_MOVIMIENTO,
+};
+export type {
+  CategoriaMovimiento,
+  ConceptoMovimiento,
+  EstadoPago,
+  MedioPago,
+  TipoMovimiento,
+};
 
 export const TIPO_MOVIMIENTO_LABELS: Readonly<Record<TipoMovimiento, string>> =
   {
@@ -36,6 +49,7 @@ export const CONCEPTO_MOVIMIENTO_LABELS: Readonly<
   inscripcion_pago_scout_argentina: 'Pago a Scout Argentina',
   campamento_pago: 'Pago de Campamento',
   campamento_gasto: 'Gasto de Campamento',
+  campamento_excedente: 'Excedente de Campamento',
   evento_venta_ingreso: 'Ingreso Evento de Venta',
   evento_venta_gasto: 'Gasto Evento de Venta',
   evento_venta_recupero_costo: 'Recupero de Costo (Evento de Venta)',
