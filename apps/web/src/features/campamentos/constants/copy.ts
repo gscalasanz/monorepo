@@ -267,8 +267,6 @@ export const CAMBIO_PRECIO_COPY = {
   VER_CAMBIOS: 'Ver cambios',
   CONFIRMAR: 'Confirmar',
   PREVIEW_TITLE: 'Cambios previstos',
-  PRECIOS_RESULTANTES: 'Precios resultantes',
-  SOLO_NUEVOS: 'Los participantes actuales conservan su monto asignado.',
   SIN_AFECTADOS: 'Ningún participante cambia su monto asignado.',
   ASIGNADO: 'Asignado',
   AL_FONDO: 'Vuelve al fondo',

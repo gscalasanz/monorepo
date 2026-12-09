@@ -637,7 +637,7 @@ describe('CambiarPrecioDialog', () => {
     ],
     totales: { devueltoAlFondo: 10000, acreditadoACuentas: 5000, participantesAfectados: 1 },
   };
-  const DTO = { costoPorPersona: 30000, aplicarA: 'todos' };
+  const DTO = { costoPorPersona: 30000, costoEducadores: 0, aplicarA: 'todos' };
 
   async function openAndPreview() {
     api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
@@ -688,6 +688,22 @@ describe('CambiarPrecioDialog', () => {
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Confirmar' }));
     expect(await within(dialog).findByText('Excedente no soportado')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('con todos y precios sin cambios alinea y avisa si ningún monto cambia', async () => {
+    api.previewCambioPrecio.mockResolvedValue({ ...PREVIEW, ajustes: [] });
+    api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
+    render(<CampamentoDetailView id="cam-1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar precio' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
+    expect(api.previewCambioPrecio).toHaveBeenCalledWith(
+      'cam-1',
+      expect.objectContaining({ aplicarA: 'todos', costoPorPersona: DETALLE.campamento.costoPorPersona }),
+    );
+    expect(
+      await within(dialog).findByText('Ningún participante cambia su monto asignado.'),
+    ).toBeInTheDocument();
   });
 
   it('con solo_nuevos aclara que los actuales conservan su monto', async () => {
@@ -749,6 +765,7 @@ describe('CambiarPrecioDialog', () => {
     render(<CampamentoDetailView id="cam-1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Cambiar precio' }));
     const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Solo participantes nuevos/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
     expect(await within(dialog).findByText('Indicá al menos un precio nuevo')).toBeInTheDocument();
     expect(api.previewCambioPrecio).not.toHaveBeenCalled();

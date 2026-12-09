@@ -32,9 +32,18 @@ export function initialCambioPrecioDraft(actual: PreciosActuales): CambioPrecioD
   return { ...actual, aplicarA: APLICAR_PRECIO_CAMPAMENTO.TODOS };
 }
 
-/** Un precio cuenta como "nuevo" si no está vacío y difiere del vigente. */
-function changed(value: number | null, current: number): value is number {
-  return value !== null && value !== current;
+/**
+ * Un precio se envía si no está vacío y, o bien difiere del vigente, o bien se
+ * aplica a todos (ahí el mismo precio sirve para realinear participantes con
+ * snapshots viejos).
+ */
+function included(
+  value: number | null,
+  current: number,
+  aplicarA: AplicarPrecioCampamento,
+): value is number {
+  if (value === null) return false;
+  return aplicarA === APLICAR_PRECIO_CAMPAMENTO.TODOS || value !== current;
 }
 
 export function toCambioPrecioDto(
@@ -42,10 +51,10 @@ export function toCambioPrecioDto(
   actual: PreciosActuales,
 ): CambiarPrecioCampamentoDto {
   return {
-    ...(changed(draft.costoPorPersona, actual.costoPorPersona) && {
+    ...(included(draft.costoPorPersona, actual.costoPorPersona, draft.aplicarA) && {
       costoPorPersona: draft.costoPorPersona,
     }),
-    ...(changed(draft.costoEducadores, actual.costoEducadores) && {
+    ...(included(draft.costoEducadores, actual.costoEducadores, draft.aplicarA) && {
       costoEducadores: draft.costoEducadores,
     }),
     aplicarA: draft.aplicarA,

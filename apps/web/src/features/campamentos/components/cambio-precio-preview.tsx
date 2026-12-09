@@ -67,7 +67,7 @@ export function CambioPrecioPreview({ result }: { readonly result: CambioPrecioR
       <h3 className="text-sm font-semibold text-ink">{C.PREVIEW_TITLE}</h3>
       {soloNuevos || result.ajustes.length === 0 ? (
         <p className="text-sm text-ink-muted">
-          {soloNuevos ? C.SOLO_NUEVOS : C.SIN_AFECTADOS}
+          {soloNuevos ? C.APLICAR_SOLO_NUEVOS_HINT : C.SIN_AFECTADOS}
         </p>
       ) : (
         <>

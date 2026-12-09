@@ -533,14 +533,28 @@ describe('cambio de precio', () => {
     expect(
       toCambioPrecioDto(draft({ costoPorPersona: 50000, aplicarA: 'solo_nuevos' }), ACTUAL),
     ).toEqual({ costoPorPersona: 50000, aplicarA: 'solo_nuevos' });
-    expect(toCambioPrecioDto(draft({ costoEducadores: 3000 }), ACTUAL)).toEqual({
-      costoEducadores: 3000,
-      aplicarA: 'todos',
-    });
+    expect(
+      toCambioPrecioDto(draft({ costoEducadores: 3000, aplicarA: 'solo_nuevos' }), ACTUAL),
+    ).toEqual({ costoEducadores: 3000, aplicarA: 'solo_nuevos' });
   });
 
-  it('rechaza que no haya ningún precio nuevo (vacíos o sin cambios)', () => {
-    expect(cambioPrecioErrors(draft({}), ACTUAL).form).toBe('Indicá al menos un precio nuevo');
+  it('con todos envía los precios no vacíos aunque no cambien (alinea participantes)', () => {
+    expect(toCambioPrecioDto(draft({}), ACTUAL)).toEqual({
+      costoPorPersona: 45000,
+      costoEducadores: 0,
+      aplicarA: 'todos',
+    });
+    expect(toCambioPrecioDto(draft({ costoEducadores: null }), ACTUAL)).toEqual({
+      costoPorPersona: 45000,
+      aplicarA: 'todos',
+    });
+    expect(cambioPrecioErrors(draft({}), ACTUAL)).toEqual({});
+  });
+
+  it('rechaza que no haya ningún precio nuevo (vacíos o sin cambios con solo_nuevos)', () => {
+    expect(cambioPrecioErrors(draft({ aplicarA: 'solo_nuevos' }), ACTUAL).form).toBe(
+      'Indicá al menos un precio nuevo',
+    );
     expect(
       cambioPrecioErrors(draft({ costoPorPersona: null, costoEducadores: null }), ACTUAL).form,
     ).toBe('Indicá al menos un precio nuevo');
