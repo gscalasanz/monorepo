@@ -11,6 +11,7 @@ import { Repository, DataSource, IsNull } from 'typeorm';
 import { Campamento } from './entities/campamento.entity';
 import { CampamentoParticipante } from './entities/campamento-participante.entity';
 import { CreateCampamentoDto } from './dtos/create-campamento.dto';
+import { editarCampos } from './helpers/campos-editables';
 import { UpdateCampamentoDto } from './dtos/update-campamento.dto';
 import { AddParticipanteDto } from './dtos/add-participante.dto';
 import { UpdateParticipanteAutorizacionDto } from './dtos/update-participante-autorizacion.dto';
@@ -97,8 +98,7 @@ export class CampamentosService {
 
   async update(id: string, dto: UpdateCampamentoDto): Promise<Campamento> {
     const campamento = await this.findOne(id);
-    Object.assign(campamento, dto);
-    return this.campamentoRepository.save(campamento);
+    return this.campamentoRepository.save(editarCampos(campamento, dto));
   }
 
   private resolverMontoAsignado(

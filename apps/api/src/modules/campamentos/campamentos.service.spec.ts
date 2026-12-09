@@ -4,6 +4,7 @@ import { Repository, DataSource } from 'typeorm';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { CampamentosService } from './campamentos.service';
 import { Campamento } from './entities/campamento.entity';
+import { UpdateCampamentoDto } from './dtos/update-campamento.dto';
 import { CampamentoParticipante } from './entities/campamento-participante.entity';
 import { PersonasService } from '../personas/personas.service';
 import { CajasService } from '../cajas/cajas.service';
@@ -320,20 +321,39 @@ describe('CampamentosService', () => {
   });
 
   describe('update', () => {
-    it('permite actualizar costoEducadores', async () => {
+    it('actualiza solo los campos permitidos', async () => {
       campamentoRepository.findOne.mockResolvedValue({
         ...mockCampamento,
-        costoEducadores: 0,
       } as Campamento);
       campamentoRepository.save.mockImplementation((c) =>
         Promise.resolve(c as Campamento),
       );
 
       const result = await service.update('campamento-uuid', {
-        costoEducadores: 10000,
+        nombre: 'Otro nombre',
       });
 
-      expect(result.costoEducadores).toBe(10000);
+      expect(result.nombre).toBe('Otro nombre');
+    });
+
+    it('ignora los costos aunque el llamador los fuerce', async () => {
+      campamentoRepository.findOne.mockResolvedValue({
+        ...mockCampamento,
+        costoPorPersona: 100,
+        costoEducadores: 50,
+      } as Campamento);
+      campamentoRepository.save.mockImplementation((c) =>
+        Promise.resolve(c as Campamento),
+      );
+
+      const result = await service.update('campamento-uuid', {
+        nombre: 'X',
+        costoPorPersona: 999,
+        costoEducadores: 888,
+      } as unknown as UpdateCampamentoDto);
+
+      expect(result.costoPorPersona).toBe(100);
+      expect(result.costoEducadores).toBe(50);
     });
   });
 

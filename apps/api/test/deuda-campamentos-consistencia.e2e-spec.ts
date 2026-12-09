@@ -32,8 +32,14 @@ import { PagosModule } from '../src/modules/pagos/pagos.module';
 import { CampamentosModule } from '../src/modules/campamentos/campamentos.module';
 import { PersonasService } from '../src/modules/personas/personas.service';
 import { CampamentosService } from '../src/modules/campamentos/campamentos.service';
+import { CambioPrecioCampamentoService } from '../src/modules/campamentos/services/cambio-precio-campamento.service';
 import { CajasService } from '../src/modules/cajas/cajas.service';
-import { Rama, CargoEducador } from '../src/common/enums';
+import {
+  Rama,
+  CargoEducador,
+  AplicarPrecioCampamento,
+  MedioPago,
+} from '../src/common/enums';
 
 const LOCAL_DATABASE_URL =
   'postgresql://test_user:test_password@localhost:5433/scout_test';
@@ -46,6 +52,7 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
   let dataSource: DataSource;
   let personasService: PersonasService;
   let campamentosService: CampamentosService;
+  let cambioPrecioService: CambioPrecioCampamentoService;
   let cajasService: CajasService;
 
   beforeAll(async () => {
@@ -72,6 +79,7 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
     dataSource = moduleRef.get(DataSource);
     personasService = moduleRef.get(PersonasService);
     campamentosService = moduleRef.get(CampamentosService);
+    cambioPrecioService = moduleRef.get(CambioPrecioCampamentoService);
     cajasService = moduleRef.get(CajasService);
   });
 
@@ -96,6 +104,7 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
     const { campamentoId } = await seedCampamentoDePrueba(
       personasService,
       campamentosService,
+      cambioPrecioService,
       dataSource,
     );
 
@@ -129,6 +138,70 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
     expect(deltaAgregada).toBe(105000);
     expect(deltaConsolidado).toBe(105000);
   });
+
+  it('con excedente por bajar el precio: detalle, consolidado y deudas coinciden', async () => {
+    const antesAgregada = await campamentosService.getTotalDeudaCampamentos();
+    const antesConsolidado = (await cajasService.getConsolidadoSaldos())
+      .deudasTotales.campamentos.total;
+
+    const suffix = Date.now();
+    const pagador = await personasService.createProtagonista({
+      nombre: `${PREFIX}-Pagador-${suffix}`,
+      rama: Rama.MANADA,
+    });
+    const deudor = await personasService.createProtagonista({
+      nombre: `${PREFIX}-Deudor-${suffix}`,
+      rama: Rama.MANADA,
+    });
+    const campamento = await campamentosService.create({
+      nombre: `${PREFIX}-CampExcedente-${suffix}`,
+      fechaInicio: new Date('2027-02-15'),
+      fechaFin: new Date('2027-02-22'),
+      costoPorPersona: 50000,
+      costoEducadores: 0,
+    });
+    for (const persona of [pagador, deudor]) {
+      await campamentosService.addParticipante(campamento.id, {
+        personaId: persona.id,
+      });
+    }
+    await campamentosService.registrarPago(campamento.id, pagador.id, {
+      montoPagado: 50000,
+      medioPago: MedioPago.EFECTIVO,
+    });
+
+    // Baja 50000 -> 30000 a todos: el pagador queda con 20000 de excedente.
+    const resultado = await cambioPrecioService.aplicar({
+      campamentoId: campamento.id,
+      dto: {
+        costoPorPersona: 30000,
+        aplicarA: AplicarPrecioCampamento.TODOS,
+      },
+    });
+    expect(resultado.totales.acreditadoACuentas).toBe(20000);
+
+    const detalle = await campamentosService.getDetalle(campamento.id);
+    const dePagador = detalle.participantes.find((p) => p.id === pagador.id);
+    const deDeudor = detalle.participantes.find((p) => p.id === deudor.id);
+    expect(dePagador).toMatchObject({ totalPagado: 30000, saldoPendiente: 0 });
+    expect(deDeudor).toMatchObject({ totalPagado: 0, saldoPendiente: 30000 });
+
+    const pagos = await campamentosService.getPagosPorParticipante(
+      campamento.id,
+    );
+    const deudaPagos = pagos.reduce(
+      (sum, p) => sum + Math.max(0, p.saldoPendiente),
+      0,
+    );
+    const despuesAgregada = await campamentosService.getTotalDeudaCampamentos();
+    const despuesConsolidado = (await cajasService.getConsolidadoSaldos())
+      .deudasTotales.campamentos.total;
+
+    expect(deudaPagos).toBe(30000);
+    expect(despuesAgregada.total - antesAgregada.total).toBe(30000);
+    expect(despuesConsolidado - antesConsolidado).toBe(30000);
+    expect(await cajasService.getSaldoCuentaPersonal(pagador.id)).toBe(20000);
+  });
 });
 
 // ============================================================================
@@ -138,6 +211,7 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
 async function seedCampamentoDePrueba(
   personasService: PersonasService,
   campamentosService: CampamentosService,
+  cambioPrecioService: CambioPrecioCampamentoService,
   dataSource: DataSource,
 ): Promise<{ campamentoId: string }> {
   const suffix = Date.now();
@@ -183,7 +257,13 @@ async function seedCampamentoDePrueba(
 
   // 4. Se sube costoEducadores DESPUÉS: el educador ya agregado NO se
   //    recalcula (snapshot, Task 3.2/3.3).
-  await campamentosService.update(campamento.id, { costoEducadores: 10000 });
+  await cambioPrecioService.aplicar({
+    campamentoId: campamento.id,
+    dto: {
+      costoEducadores: 10000,
+      aplicarA: AplicarPrecioCampamento.SOLO_NUEVOS,
+    },
+  });
 
   // 5. Educador que se agrega ahora sí toma el nuevo costoEducadores.
   await campamentosService.addParticipante(campamento.id, {
