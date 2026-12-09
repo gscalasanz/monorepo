@@ -83,6 +83,13 @@ export class CambioPrecioCampamentoService {
     const { campamentoId, dto, registradoPorId } = params;
     this.validarPrecios(dto);
     return this.dataSource.transaction(async (manager) => {
+      // Serializa aplicaciones concurrentes sobre el mismo campamento.
+      const bloqueado = await manager
+        .createQueryBuilder(Campamento, 'c')
+        .setLock('pessimistic_write')
+        .where('c.id = :id', { id: campamentoId })
+        .getOne();
+      if (!bloqueado) throw this.noEncontrado(campamentoId);
       const campamento = await manager.findOne(Campamento, {
         where: { id: campamentoId },
         relations: ['participantes', 'participantes.persona'],
@@ -95,16 +102,26 @@ export class CambioPrecioCampamentoService {
       this.validarAjustes(ajustes, movimientos, campamento);
 
       await this.actualizarCostos(manager, campamento.id, dto);
+      const obtenerCajaGrupo = this.memoizar(() =>
+        this.cajasService.findCajaGrupo(),
+      );
       for (const ajuste of ajustes) {
         await this.aplicarAjuste(manager, {
           ajuste,
           campamento,
           movimientos,
           registradoPorId,
+          obtenerCajaGrupo,
         });
       }
       return this.armarResultado(true, campamento, dto, ajustes);
     });
+  }
+
+  /** Resuelve la promesa una sola vez, recién en el primer uso. */
+  private memoizar<T>(fn: () => Promise<T>): () => Promise<T> {
+    let pendiente: Promise<T> | undefined;
+    return () => (pendiente ??= fn());
   }
 
   private validarPrecios(dto: CambiarPrecioCampamentoDto): void {
@@ -253,9 +270,16 @@ export class CambioPrecioCampamentoService {
       campamento: Campamento;
       movimientos: Movimiento[];
       registradoPorId?: string;
+      obtenerCajaGrupo: () => Promise<{ id: string }>;
     },
   ): Promise<void> {
-    const { ajuste, campamento, movimientos, registradoPorId } = params;
+    const {
+      ajuste,
+      campamento,
+      movimientos,
+      registradoPorId,
+      obtenerCajaGrupo,
+    } = params;
     const a = ajuste.dto;
     if (a.montoBonificadoNuevo !== a.montoBonificadoAnterior) {
       const egresoPrevio = this.buscarEgresoPrevio(movimientos, a.personaId);
@@ -287,6 +311,7 @@ export class CambioPrecioCampamentoService {
         monto: a.acreditadoACuenta,
         descripcion: `Excedente campamento "${campamento.nombre}" por cambio de precio`,
         registradoPorId,
+        obtenerCajaGrupo,
       });
     }
   }
@@ -301,28 +326,30 @@ export class CambioPrecioCampamentoService {
       monto: number;
       descripcion: string;
       registradoPorId?: string;
+      obtenerCajaGrupo: () => Promise<{ id: string }>;
     },
   ): Promise<void> {
-    const cajaGrupo = await this.cajasService.findCajaGrupo();
+    const { obtenerCajaGrupo, ...datos } = params;
+    const cajaGrupo = await obtenerCajaGrupo();
     const cajaPersonal =
       await this.cajasService.getOrCreateCajaPersonalConManager(manager, {
-        propietarioId: params.personaId,
-        nombrePropietario: params.nombrePersona,
+        propietarioId: datos.personaId,
+        nombrePropietario: datos.nombrePersona,
       });
     const { egreso, ingreso } = construirMovimientosExcedente({
-      ...params,
+      ...datos,
       cajaGrupoId: cajaGrupo.id,
       cajaPersonalId: cajaPersonal.id,
     });
     const egresoCreado = await this.movimientosService.createWithManager(
       manager,
       egreso,
-      params.registradoPorId,
+      datos.registradoPorId,
     );
     const ingresoCreado = await this.movimientosService.createWithManager(
       manager,
       ingreso,
-      params.registradoPorId,
+      datos.registradoPorId,
     );
     await manager.update(Movimiento, egresoCreado.id, {
       movimientoRelacionadoId: ingresoCreado.id,

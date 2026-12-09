@@ -30,7 +30,17 @@ interface PartSpec {
 }
 
 describe('CambioPrecioCampamentoService', () => {
-  const manager = { findOne: jest.fn(), find: jest.fn(), update: jest.fn() };
+  const lockQb = {
+    setLock: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    getOne: jest.fn(),
+  };
+  const manager = {
+    findOne: jest.fn(),
+    find: jest.fn(),
+    update: jest.fn(),
+    createQueryBuilder: jest.fn(() => lockQb),
+  };
   const campamentoRepository = { findOne: jest.fn() };
   const bonificaciones = {
     revertirConManager: jest.fn(),
@@ -111,6 +121,7 @@ describe('CambioPrecioCampamentoService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    lockQb.getOne.mockResolvedValue({ id: CAMP_ID });
     cajasService.findCajaGrupo.mockResolvedValue({ id: 'caja-grupo' });
     cajasService.getOrCreateCajaPersonalConManager.mockImplementation(
       (_m: unknown, { propietarioId }: { propietarioId: string }) =>
@@ -136,6 +147,42 @@ describe('CambioPrecioCampamentoService', () => {
     await expect(
       aplicar({ costoPorPersona: 300, aplicarA: TODOS }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('bloqueo del campamento (concurrencia)', () => {
+    it('bloquea la fila del campamento antes de leer el estado', async () => {
+      armar([{ id: 'p1', A: 400, B: 0, T: 400 }]);
+      await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+      expect(lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(lockQb.where).toHaveBeenCalledWith('c.id = :id', {
+        id: CAMP_ID,
+      });
+      const lockOrder = lockQb.getOne.mock.invocationCallOrder[0];
+      expect(lockOrder).toBeLessThan(
+        manager.findOne.mock.invocationCallOrder[0],
+      );
+      expect(lockOrder).toBeLessThan(manager.find.mock.invocationCallOrder[0]);
+    });
+
+    it('si el campamento no existe al bloquear lanza NotFound y no lee más', async () => {
+      lockQb.getOne.mockResolvedValue(null);
+      await expect(
+        aplicar({ costoPorPersona: 300, aplicarA: TODOS }),
+      ).rejects.toThrow(
+        new NotFoundException(`Campamento con ID ${CAMP_ID} no encontrado`),
+      );
+      expect(manager.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  it('busca la caja grupo una sola vez aunque haya varios excedentes', async () => {
+    armar([
+      { id: 'p1', A: 400, B: 0, T: 400 },
+      { id: 'p2', A: 400, B: 0, T: 400 },
+    ]);
+    await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+    expect(movimientosService.createWithManager).toHaveBeenCalledTimes(4);
+    expect(cajasService.findCajaGrupo).toHaveBeenCalledTimes(1);
   });
 
   it('solo_nuevos actualiza solo el campamento', async () => {
