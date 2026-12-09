@@ -110,6 +110,12 @@ export class PersonaDeudaDto {
   deudaTotal!: number;
 
   @ApiProperty({
+    description:
+      'Saldo de la cuenta personal (movimientos); 0 si no tiene cuenta o no tiene saldo',
+  })
+  saldoCuentaPersonal!: number;
+
+  @ApiProperty({
     enum: EstadoPersona,
     description: 'inactivo = deshabilitado: solo figura por deuda de dinero',
   })
@@ -134,3 +140,6 @@ export class PersonaDeudaDto {
   @ApiPropertyOptional({ type: [DocInscripcionDto] })
   documentacionInscripcion!: DocInscripcionDto[];
 }
+
+/** Deuda calculada, todavía sin el saldo de la cuenta personal (se agrega solo en `getDeudas`). */
+export type DeudaCalculada = Omit<PersonaDeudaDto, 'saldoCuentaPersonal'>;
