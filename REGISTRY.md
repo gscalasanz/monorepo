@@ -29,6 +29,7 @@
 | `ApiError` · `isApiError` · `extractErrorMessage` · `nestMessageOf` | api (web) | `apps/web/src/shared/api/api-error.ts` → [api](./REGISTRY-detail/api.md#errores) |
 | `API_ENDPOINTS` · `QUERY_PARAMS` · `HTTP_CONFIG` · `buildUrl` · `API_BASE_URL` | api (web) | `apps/web/src/shared/api/` → [api](./REGISTRY-detail/api.md#endpoints) |
 | `apiClient` (`get`/`post`/`patch`/`delete`/`getBlob`/`getText`) · `createApiClient` | api (web) | `apps/web/src/shared/api/api-client.ts` → [api](./REGISTRY-detail/api.md#cliente) |
+| `aporteNetoPorPersona` · `aporteNeto` · `signoAporteCampamento` · `APORTE_NETO_CAMPAMENTO_SQL` · `CONCEPTOS_APORTE_CAMPAMENTO` · `totalesCampamento` | api (backend/campamentos) | `apps/api/src/modules/campamentos/helpers/aporte-campamento.ts` → [api](./REGISTRY-detail/api.md#backend-aporte-neto-de-campamento) |
 | `APP_ROUTES` · `PERSONA_TYPE_ROUTES` · `cajasHref` · `movimientosHref` · `personaHref` · `movimientoEditHref` · `CAJAS_TAB` · `MOVIMIENTOS_LIST_PARAMS` · `UI_CONFIG` · `LOCALE` · `CURRENCY` | domain (web/constants) | `apps/web/src/shared/constants/` → [domain](./REGISTRY-detail/domain.md#links-entre-pantallas) |
 | `APP_TIMEZONE` (alias de `BSAS_TIME_ZONE`) | api (backend/constants) | `apps/api/src/common/constants/app.constants.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
 | `appCache` · `createMemoryCache` · `CACHE_CONFIG` · `CacheEntry` | api (web/cache) | `apps/web/src/shared/cache/` → [api](./REGISTRY-detail/api.md#cache) |

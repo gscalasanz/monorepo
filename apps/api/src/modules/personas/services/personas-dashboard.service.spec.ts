@@ -338,6 +338,55 @@ describe('PersonasDashboardService', () => {
       });
     });
 
+    it('resta del pago el egreso del excedente acreditado a cuenta (aporte neto)', async () => {
+      personasService.findOne.mockResolvedValue(mockProtagonista as any);
+      cajasService.getOrCreateCajaPersonal.mockResolvedValue(
+        mockCajaPersonal as any,
+      );
+      movimientosService.calcularSaldo.mockResolvedValue(0);
+      inscripcionesService.findByPersona.mockResolvedValue([]);
+      movimientosService.findByCaja.mockResolvedValue([]);
+      const base = {
+        fecha: new Date('2026-05-02'),
+        createdAt: new Date('2026-05-02'),
+        campamentoId: 'camp-1',
+        medioPago: MedioPago.EFECTIVO,
+      };
+      movimientosService.findByResponsable.mockResolvedValue([
+        {
+          ...base,
+          id: 'pago-1',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+          monto: '7000.00',
+        },
+        {
+          ...base,
+          id: 'exc-egreso',
+          tipo: TipoMovimiento.EGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+          monto: '1000.00',
+        },
+        {
+          ...base,
+          id: 'exc-ingreso',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+          monto: '1000.00',
+        },
+      ] as any);
+      setParticipaciones([mockParticipacion2026]);
+
+      const result = await service.getDashboard('persona-1');
+
+      expect(result.campamentos.items[0]).toMatchObject({
+        montoTotal: 8000,
+        montoPagado: 6000,
+        saldoPendiente: 2000,
+      });
+      expect(result.deudaTotal.campamentos).toBe(2000);
+    });
+
     it('should filter campamentos to current year + past years with debt', async () => {
       const participacion2025Pagada = {
         campamentoId: 'camp-2025',

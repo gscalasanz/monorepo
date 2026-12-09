@@ -383,6 +383,24 @@ describe('DeletionValidatorService', () => {
       });
     });
 
+    describe('escenario 3b: excedente de campamento', () => {
+      it('should block CAMPAMENTO_EXCEDENTE without hitting venta table', async () => {
+        movimientoRepository.findOne.mockResolvedValue({
+          id: 'mov-uuid',
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+          movimientoRelacionadoId: 'otra-pata',
+        } as Movimiento);
+
+        const result = await service.canDeleteMovimiento('mov-uuid');
+
+        expect(result.canDelete).toBe(false);
+        expect(result.reason).toBe(
+          'El excedente de campamento es parte de un cambio de precio y no se puede eliminar',
+        );
+        expect(ventaProductoRepository.count).not.toHaveBeenCalled();
+      });
+    });
+
     describe('escenario 4: pago de inscripción o cuota', () => {
       it.each([
         ConceptoMovimiento.INSCRIPCION_GRUPO,

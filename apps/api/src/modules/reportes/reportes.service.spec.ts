@@ -598,6 +598,66 @@ describe('ReportesService', () => {
     expect(persona!.campamentos[0].saldo).toBe(40000);
   });
 
+  it('el egreso del excedente de campamento resta del pago (aporte neto); su pata de ingreso no suma', async () => {
+    const service = await buildService({
+      protagonistas: [
+        {
+          id: 'p-camp-exc',
+          nombre: 'Lola',
+          tipo: PersonaType.PROTAGONISTA,
+          rama: Rama.UNIDAD,
+          dni: true,
+          partidaNacimiento: true,
+          dniPadres: true,
+          carnetObraSocial: true,
+        },
+      ],
+      participaciones: [
+        {
+          campamentoId: 'camp-1',
+          personaId: 'p-camp-exc',
+          autorizacionEntregada: true,
+          montoAsignado: 30000,
+          montoBonificado: 0,
+          campamento: {
+            nombre: 'Campamento Verano',
+            fechaInicio: new Date('2026-01-15'),
+          },
+        },
+      ],
+      movimientos: [
+        {
+          campamentoId: 'camp-1',
+          responsableId: 'p-camp-exc',
+          monto: '25000.00',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+        },
+        {
+          campamentoId: 'camp-1',
+          responsableId: 'p-camp-exc',
+          monto: '5000.00',
+          tipo: TipoMovimiento.EGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+        },
+        {
+          campamentoId: 'camp-1',
+          responsableId: 'p-camp-exc',
+          monto: '5000.00',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+        },
+      ],
+    });
+
+    const result = await service.getDeudas({});
+
+    const persona = result.find((d) => d.personaId === 'p-camp-exc');
+    expect(persona).toBeDefined();
+    expect(persona!.campamentos[0].montoPagado).toBe(20000);
+    expect(persona!.campamentos[0].saldo).toBe(10000);
+  });
+
   describe('personas deshabilitadas', () => {
     const deshabilitadoSinPapeles = {
       id: 'p-baja',

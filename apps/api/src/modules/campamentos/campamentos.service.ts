@@ -40,6 +40,14 @@ import {
 } from './dtos/campamento-detalle.dto';
 import { Movimiento } from '../movimientos/entities/movimiento.entity';
 import { DeletionValidatorService } from '../../common/services/deletion-validator.service';
+import { roundCents } from '../../common/utils/money.util';
+import {
+  APORTE_NETO_CAMPAMENTO_SQL,
+  CONCEPTOS_APORTE_CAMPAMENTO,
+  aporteNetoPorPersona,
+  signoAporteCampamento,
+  totalesCampamento,
+} from './helpers/aporte-campamento';
 
 @Injectable()
 export class CampamentosService {
@@ -194,18 +202,11 @@ export class CampamentosService {
       campamentoId,
     );
 
-    // Lo ya pagado en efectivo/transferencia no puede ser cubierto de nuevo
-    // por una bonificación: el máximo bonificable es el saldo pendiente, no
-    // el monto asignado completo (dejaría un pago > 100% del asignado).
-    const totalPagado = movimientos
-      .filter(
-        (m) =>
-          m.tipo === TipoMovimiento.INGRESO &&
-          m.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO &&
-          m.responsableId === personaId,
-      )
-      .reduce((sum, m) => sum + Number(m.monto), 0);
-    const maxBonificable = montoAsignado - totalPagado;
+    // Lo ya aportado (aporte neto) no puede ser cubierto de nuevo por una
+    // bonificación: el máximo bonificable es el saldo pendiente, no el monto
+    // asignado completo (dejaría un pago > 100% del asignado).
+    const aporte = aporteNetoPorPersona(movimientos).get(personaId) ?? 0;
+    const maxBonificable = roundCents(montoAsignado - aporte);
 
     if (monto > maxBonificable) {
       throw new BadRequestException(
@@ -365,33 +366,15 @@ export class CampamentosService {
       campamentoId,
     );
 
-    const totalRecaudado = movimientos
-      .filter((m) => m.tipo === TipoMovimiento.INGRESO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
-
-    const gastosCampamento = movimientos.filter(
-      (m) =>
-        m.tipo === TipoMovimiento.EGRESO &&
-        m.concepto === ConceptoMovimiento.CAMPAMENTO_GASTO,
-    );
-
-    const totalGastado = gastosCampamento
-      .filter((m) => m.estadoPago === EstadoPago.PAGADO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
-
-    const totalPendienteReembolso = gastosCampamento
-      .filter((m) => m.estadoPago === EstadoPago.PENDIENTE_REEMBOLSO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
+    const totales = totalesCampamento(movimientos);
 
     return {
       totalEsperado: campamento.participantes.reduce(
         (sum, p) => sum + Number(p.montoAsignado),
         0,
       ),
-      totalRecaudado,
-      totalGastado,
-      totalPendienteReembolso,
-      saldo: totalRecaudado - totalGastado,
+      ...totales,
+      saldo: roundCents(totales.totalRecaudado - totales.totalGastado),
       participantes: campamento.participantes.length,
     };
   }
@@ -417,44 +400,13 @@ export class CampamentosService {
       campamentoId,
     );
 
-    // Filtrar solo pagos (ingresos con concepto CAMPAMENTO_PAGO)
-    const pagos = movimientos.filter(
-      (m) =>
-        m.tipo === TipoMovimiento.INGRESO &&
-        m.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO,
-    );
+    // totalPagado = aporte neto; `pagos` lista solo los pagos reales
+    // (CAMPAMENTO_PAGO), que son los que suman positivo al aporte.
+    const aportes = aporteNetoPorPersona(movimientos);
+    const pagos = movimientos.filter((m) => signoAporteCampamento(m) === 1);
 
-    // Agrupar por responsableId (participante que pagó)
-    const pagosPorParticipante = new Map<
-      string,
-      {
-        totalPagado: number;
-        pagos: { fecha: Date; monto: number; medioPago: string }[];
-      }
-    >();
-
-    for (const pago of pagos) {
-      const current = pagosPorParticipante.get(pago.responsableId) || {
-        totalPagado: 0,
-        pagos: [],
-      };
-
-      current.totalPagado += Number(pago.monto);
-      current.pagos.push({
-        fecha: pago.fecha,
-        monto: Number(pago.monto),
-        medioPago: pago.medioPago,
-      });
-
-      pagosPorParticipante.set(pago.responsableId, current);
-    }
-
-    // Construir respuesta con todos los participantes
     return campamento.participantes.map((cp) => {
-      const datosPago = pagosPorParticipante.get(cp.personaId) || {
-        totalPagado: 0,
-        pagos: [],
-      };
+      const totalPagado = aportes.get(cp.personaId) ?? 0;
       const montoAsignado = Number(cp.montoAsignado);
       const montoBonificado = Number(cp.montoBonificado);
 
@@ -463,14 +415,18 @@ export class CampamentosService {
         participanteNombre: cp.persona.nombre,
         montoAsignado,
         montoBonificado,
-        totalPagado: datosPago.totalPagado,
-        saldoPendiente: Math.max(
-          0,
-          montoAsignado - datosPago.totalPagado - montoBonificado,
+        totalPagado,
+        saldoPendiente: roundCents(
+          Math.max(0, montoAsignado - totalPagado - montoBonificado),
         ),
-        pagos: datosPago.pagos.sort(
-          (a, b) => b.fecha.getTime() - a.fecha.getTime(),
-        ),
+        pagos: pagos
+          .filter((m) => m.responsableId === cp.personaId)
+          .map((m) => ({
+            fecha: m.fecha,
+            monto: Number(m.monto),
+            medioPago: m.medioPago,
+          }))
+          .sort((a, b) => epochMsOf(b.fecha) - epochMsOf(a.fecha)),
       };
     });
   }
@@ -495,14 +451,13 @@ export class CampamentosService {
       campamentoId,
     );
 
-    // 3. Movimientos a mostrar en el historial de cada participante: pagos
-    // reales (CAMPAMENTO_PAGO) + ambas patas de la bonificación, para que se
-    // vea de dónde salió cada peso. Sólo CAMPAMENTO_PAGO suma a totalPagado
-    // (ver buildPagosPorParticipante) — bonificar no se cuenta como pago.
+    // 3. Historial de cada participante: lo que mueve su aporte neto (pagos
+    // reales y egresos de excedente) + ambas patas de la bonificación, para
+    // que se vea de dónde salió cada peso. Solo el aporte neto suma a
+    // totalPagado (ver buildPagosPorParticipante): bonificar no es pagar.
     const movimientosHistorialParticipante = todosMovimientos.filter(
       (m) =>
-        (m.tipo === TipoMovimiento.INGRESO &&
-          m.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO) ||
+        signoAporteCampamento(m) !== 0 ||
         m.concepto === ConceptoMovimiento.BONIFICACION_RECIBIDA ||
         m.concepto === ConceptoMovimiento.BONIFICACION_OTORGADA,
     );
@@ -602,14 +557,14 @@ export class CampamentosService {
   /**
    * Build payments map grouped by participant ID.
    *
-   * `movimientos` puede incluir pagos reales y movimientos de bonificación
-   * (para mostrarlos en el historial). Sólo los pagos reales
-   * (CAMPAMENTO_PAGO) suman a `totalPagado` — bonificar no se cuenta como
-   * pago (ver C1 en inscripciones, mismo criterio acá).
+   * `movimientos` incluye todo el historial del participante. `totalPagado`
+   * es el aporte neto (pagos − egresos de excedente, ver
+   * `aporte-campamento`); bonificar no se cuenta como pago (C1).
    */
   private buildPagosPorParticipante(
     movimientos: Movimiento[],
   ): Map<string, { totalPagado: number; pagos: PagoParticipanteDto[] }> {
+    const aportes = aporteNetoPorPersona(movimientos);
     const result = new Map<
       string,
       { totalPagado: number; pagos: PagoParticipanteDto[] }
@@ -617,13 +572,9 @@ export class CampamentosService {
 
     for (const mov of movimientos) {
       const current = result.get(mov.responsableId) ?? {
-        totalPagado: 0,
+        totalPagado: aportes.get(mov.responsableId) ?? 0,
         pagos: [],
       };
-
-      const esPagoReal =
-        mov.tipo === TipoMovimiento.INGRESO &&
-        mov.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO;
 
       const updatedPagos: PagoParticipanteDto[] = [
         ...current.pagos,
@@ -637,10 +588,7 @@ export class CampamentosService {
         },
       ];
 
-      result.set(mov.responsableId, {
-        totalPagado: current.totalPagado + (esPagoReal ? Number(mov.monto) : 0),
-        pagos: updatedPagos,
-      });
+      result.set(mov.responsableId, { ...current, pagos: updatedPagos });
     }
 
     return result;
@@ -664,9 +612,8 @@ export class CampamentosService {
 
       const montoAsignado = Number(cp.montoAsignado);
       const montoBonificado = Number(cp.montoBonificado);
-      const saldoPendiente = Math.max(
-        0,
-        montoAsignado - datosPago.totalPagado - montoBonificado,
+      const saldoPendiente = roundCents(
+        Math.max(0, montoAsignado - datosPago.totalPagado - montoBonificado),
       );
       const estadoPago = this.determineEstadoPago(
         datosPago.totalPagado,
@@ -736,23 +683,8 @@ export class CampamentosService {
       0,
     );
 
-    const totalRecaudado = movimientos
-      .filter((m) => m.tipo === TipoMovimiento.INGRESO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
-
-    const gastosCampamento = movimientos.filter(
-      (m) =>
-        m.tipo === TipoMovimiento.EGRESO &&
-        m.concepto === ConceptoMovimiento.CAMPAMENTO_GASTO,
-    );
-
-    const totalGastado = gastosCampamento
-      .filter((m) => m.estadoPago === EstadoPago.PAGADO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
-
-    const totalPendienteReembolso = gastosCampamento
-      .filter((m) => m.estadoPago === EstadoPago.PENDIENTE_REEMBOLSO)
-      .reduce((sum, m) => sum + Number(m.monto), 0);
+    const { totalRecaudado, totalGastado, totalPendienteReembolso } =
+      totalesCampamento(movimientos);
 
     const contarPorEstado = (estado: EstadoPagoCampamento): number =>
       participantes.filter((p) => p.estadoPago === estado).length;
@@ -763,7 +695,7 @@ export class CampamentosService {
       totalBonificado,
       totalGastado,
       totalPendienteReembolso,
-      balance: totalRecaudado - totalGastado,
+      balance: roundCents(totalRecaudado - totalGastado),
       deudaTotal: participantes.reduce((sum, p) => sum + p.saldoPendiente, 0),
       cantidadParticipantes,
       participantesPagadosCompleto: contarPorEstado(
@@ -866,7 +798,7 @@ export class CampamentosService {
 
   /**
    * Calcula el total de deuda de todos los campamentos
-   * Suma de (montoAsignado - montoBonificado - totalPagado) para cada
+   * Suma de (montoAsignado - montoBonificado - aporte neto) para cada
    * participante con deuda
    */
   async getTotalDeudaCampamentos(): Promise<{
@@ -890,12 +822,11 @@ export class CampamentosService {
           qb
             .select('m.responsable_id', 'responsable_id')
             .addSelect('m.campamento_id', 'campamento_id')
-            .addSelect('SUM(m.monto)', 'total_pagado')
+            .addSelect(APORTE_NETO_CAMPAMENTO_SQL('m'), 'total_pagado')
             .from('movimientos', 'm')
             .where('m."deletedAt" IS NULL')
-            .andWhere('m.tipo = :ingreso', { ingreso: 'ingreso' })
-            .andWhere('m.concepto = :concepto', {
-              concepto: 'campamento_pago',
+            .andWhere('m.concepto IN (:...conceptosAporte)', {
+              conceptosAporte: CONCEPTOS_APORTE_CAMPAMENTO,
             })
             .andWhere('m.campamento_id IS NOT NULL')
             .groupBy('m.responsable_id')

@@ -64,7 +64,7 @@ export class PagoParticipanteDto {
   @ApiProperty({
     enum: ConceptoMovimiento,
     description:
-      'campamento_pago = pago real; bonificacion_recibida/otorgada = movimientos de la bonificación (no suman a totalPagado).',
+      'campamento_pago = pago real; campamento_excedente (egreso) = sobrepago devuelto a la cuenta personal por un cambio de precio (resta de totalPagado); bonificacion_recibida/otorgada = movimientos de la bonificación (no suman a totalPagado).',
   })
   concepto!: ConceptoMovimiento;
 }
@@ -99,7 +99,12 @@ export class ParticipantePagoDto {
   })
   montoBonificado!: number;
 
-  @ApiProperty({ type: Number, example: 16000 })
+  @ApiProperty({
+    type: Number,
+    example: 16000,
+    description:
+      'Aporte neto: pagos de campamento menos excedentes devueltos a la cuenta personal (puede ser negativo)',
+  })
   totalPagado!: number;
 
   @ApiProperty({ type: Number, example: 9000 })
@@ -170,7 +175,8 @@ export class CampamentoKpisDto {
   @ApiProperty({
     type: Number,
     example: 180000,
-    description: 'Suma de todos los movimientos CAMPAMENTO_PAGO (INGRESO)',
+    description:
+      'Ingresos del campamento (sin campamento_excedente) menos los egresos campamento_excedente',
   })
   totalRecaudado!: number;
 

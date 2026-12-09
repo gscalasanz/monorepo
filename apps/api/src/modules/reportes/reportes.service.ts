@@ -19,7 +19,7 @@ import {
   Rama,
   EstadoPersona,
 } from '../../common/enums';
-import { esMayorDeEdad } from '../../common/utils';
+import { esMayorDeEdad, roundCents } from '../../common/utils';
 import { DeudaQueryDto } from './dtos/deuda-query.dto';
 import {
   PersonaDeudaDto,
@@ -34,6 +34,10 @@ import { ConsolidadoDeudasDto } from './dtos/consolidado-deudas.dto';
 import { DeudaConsolidadoQueryDto } from './dtos/deuda-consolidado-query.dto';
 import { buildConsolidado } from './helpers/deuda-consolidado';
 import { acotarAOrigen, coincideConBusqueda } from './helpers/deuda-filters';
+import {
+  CONCEPTOS_APORTE_CAMPAMENTO,
+  aporteNeto,
+} from '../campamentos/helpers/aporte-campamento';
 
 @Injectable()
 export class ReportesService {
@@ -237,10 +241,9 @@ export class ReportesService {
       .createQueryBuilder('m')
       .where('m.campamentoId IN (:...campIds)', { campIds })
       .andWhere('m.responsableId IN (:...personaIds)', { personaIds })
-      .andWhere('m.tipo = :tipo', { tipo: TipoMovimiento.INGRESO })
       .andWhere('m.deletedAt IS NULL')
-      .andWhere('m.concepto = :concepto', {
-        concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+      .andWhere('m.concepto IN (:...conceptosAporte)', {
+        conceptosAporte: CONCEPTOS_APORTE_CAMPAMENTO,
       })
       .getMany();
   }
@@ -354,17 +357,19 @@ export class ReportesService {
     return participaciones
       .filter((cp) => cp.personaId === personaId)
       .map((cp) => {
-        const montoPagado = campPayments
-          .filter(
+        const montoPagado = aporteNeto(
+          campPayments.filter(
             (m) =>
               m.campamentoId === cp.campamentoId &&
               m.responsableId === personaId,
-          )
-          .reduce((sum, m) => sum + Number(m.monto), 0);
+          ),
+        );
 
         const montoTotal = Number(cp.montoAsignado);
         const montoBonificado = Number(cp.montoBonificado);
-        const saldo = Math.max(0, montoTotal - montoBonificado - montoPagado);
+        const saldo = roundCents(
+          Math.max(0, montoTotal - montoBonificado - montoPagado),
+        );
 
         return {
           campamentoId: cp.campamentoId,

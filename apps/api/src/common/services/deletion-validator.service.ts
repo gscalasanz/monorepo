@@ -154,6 +154,7 @@ export class DeletionValidatorService {
    *  1. Belongs to a venta → must delete from the venta, not directly.
    *  2. Part of a linked pair → must delete from the originating flow.
    *  3. Campamento payment → must delete from the campamento flow.
+   *     Campamento excedente → part of a price change, never deleted alone.
    *  4. Inscripcion/cuota payment → must delete from the payment flow.
    */
   async canDeleteMovimiento(id: string): Promise<DeletionCheckResult> {
@@ -176,6 +177,13 @@ export class DeletionValidatorService {
     if (movimiento.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO) {
       return this.blocked(
         DELETION_VALIDATOR_MESSAGES.MOVIMIENTO_IS_CAMPAMENTO_PAGO(),
+        1,
+      );
+    }
+
+    if (movimiento.concepto === ConceptoMovimiento.CAMPAMENTO_EXCEDENTE) {
+      return this.blocked(
+        DELETION_VALIDATOR_MESSAGES.MOVIMIENTO_IS_CAMPAMENTO_EXCEDENTE(),
         1,
       );
     }

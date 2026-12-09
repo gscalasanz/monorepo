@@ -13,6 +13,7 @@ import { CajasService } from '../../cajas/cajas.service';
 import { InscripcionesService } from '../../inscripciones/inscripciones.service';
 import { MovimientosService } from '../../movimientos/movimientos.service';
 import { Movimiento } from '../../movimientos/entities/movimiento.entity';
+import { aporteNeto } from '../../campamentos/helpers/aporte-campamento';
 import { CampamentoParticipante } from '../../campamentos/entities/campamento-participante.entity';
 import { Persona, Protagonista, Educador } from '../entities/persona.entity';
 import { InscripcionResponseDto } from '../../inscripciones/dtos/inscripcion-response.dto';
@@ -28,10 +29,9 @@ import {
   PersonaType,
   Rama,
   TipoInscripcion,
-  TipoMovimiento,
   ConceptoMovimiento,
 } from '../../../common/enums';
-import { esMayorDeEdad } from '../../../common/utils';
+import { esMayorDeEdad, roundCents } from '../../../common/utils';
 
 /**
  * Conceptos que NO se muestran en "últimos movimientos" del dashboard de persona:
@@ -234,8 +234,9 @@ export class PersonasDashboardService {
    * Campamentos del año actual + años pasados con deuda. Mismo cálculo que el
    * reporte de deudas: el monto sale del snapshot `montoAsignado` del
    * participante (un educador exento tiene 0, aunque el campamento tenga costo
-   * general) menos lo bonificado; solo cuentan como pago los `campamento_pago`
-   * donde la persona es responsable (la bonificación ya está descontada).
+   * general) menos lo bonificado; lo pagado es el aporte neto de la persona
+   * (`campamento_pago` − egresos `campamento_excedente`, ver
+   * `aporte-campamento`; la bonificación ya está descontada).
    */
   private buildCampamentoItems(
     participaciones: CampamentoParticipante[],
@@ -244,14 +245,11 @@ export class PersonasDashboardService {
   ): CampamentoDashboardItemDto[] {
     return participaciones
       .map((cp) => {
-        const montoPagado = movimientosResponsable
-          .filter(
-            (m) =>
-              m.campamentoId === cp.campamentoId &&
-              m.tipo === TipoMovimiento.INGRESO &&
-              m.concepto === ConceptoMovimiento.CAMPAMENTO_PAGO,
-          )
-          .reduce((sum, m) => sum + Number(m.monto), 0);
+        const montoPagado = aporteNeto(
+          movimientosResponsable.filter(
+            (m) => m.campamentoId === cp.campamentoId,
+          ),
+        );
         const montoTotal = Math.max(
           0,
           Number(cp.montoAsignado) - Number(cp.montoBonificado),
@@ -263,7 +261,7 @@ export class PersonasDashboardService {
           ano: businessYearOf(cp.campamento.fechaInicio),
           montoTotal,
           montoPagado,
-          saldoPendiente: Math.max(0, montoTotal - montoPagado),
+          saldoPendiente: roundCents(Math.max(0, montoTotal - montoPagado)),
           autorizacionEntregada: cp.autorizacionEntregada,
         };
       })

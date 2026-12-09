@@ -607,6 +607,38 @@ describe('CampamentosService', () => {
       );
     });
 
+    it('el máximo bonificable usa el aporte neto (pagos − excedentes acreditados)', async () => {
+      movimientosService.findByRelatedEntity.mockResolvedValue([
+        {
+          id: 'pago-uuid',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+          responsableId: 'educador-uuid',
+          monto: '5000.00',
+        },
+        {
+          id: 'exc-egreso',
+          tipo: TipoMovimiento.EGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+          responsableId: 'educador-uuid',
+          monto: '1000.00',
+        },
+        {
+          id: 'exc-ingreso',
+          tipo: TipoMovimiento.INGRESO,
+          concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+          responsableId: 'educador-uuid',
+          monto: '1000.00',
+        },
+      ] as any);
+
+      await expect(
+        service.bonificarParticipante('campamento-uuid', 'educador-uuid', 6001),
+      ).rejects.toThrow(
+        'El monto bonificado no puede exceder el saldo pendiente ($6000)',
+      );
+    });
+
     it('rechaza bonificar a un participante exento', async () => {
       campamentoParticipanteRepository.findOne.mockResolvedValue({
         ...participanteBonificable,
@@ -1295,6 +1327,122 @@ describe('CampamentosService', () => {
         'pago-ene-10',
         'pago-ene-05',
       ]);
+    });
+
+    describe('con excedente acreditado por un cambio de precio', () => {
+      const movBase = {
+        medioPago: MedioPago.EFECTIVO,
+        estadoPago: EstadoPago.PAGADO,
+        responsableId: 'persona-uuid',
+        responsable: { nombre: 'Juan Scout' },
+        descripcion: 'x',
+      };
+      const pago400 = {
+        ...movBase,
+        id: 'pago-400',
+        tipo: TipoMovimiento.INGRESO,
+        concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+        monto: '400.00',
+        fecha: new Date('2026-01-10'),
+      };
+      const excedenteEgreso = {
+        ...movBase,
+        id: 'exc-egreso',
+        tipo: TipoMovimiento.EGRESO,
+        concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+        monto: '100.00',
+        fecha: new Date('2026-01-12'),
+      };
+      const excedenteIngreso = {
+        ...excedenteEgreso,
+        id: 'exc-ingreso',
+        tipo: TipoMovimiento.INGRESO,
+      };
+      const bonificacionRecibida = {
+        ...movBase,
+        id: 'bonif-recibida',
+        tipo: TipoMovimiento.INGRESO,
+        concepto: ConceptoMovimiento.BONIFICACION_RECIBIDA,
+        monto: '50.00',
+        fecha: new Date('2026-01-11'),
+      };
+
+      beforeEach(() => {
+        campamentoRepository.findOne.mockResolvedValue({
+          ...campamentoConParticipante,
+          participantes: [
+            {
+              ...mockCampamentoParticipante,
+              montoAsignado: 300,
+              montoBonificado: 0,
+            } as CampamentoParticipante,
+          ],
+        } as Campamento);
+      });
+
+      it('totalPagado es el aporte neto y el historial muestra el egreso del excedente', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          pago400,
+          excedenteEgreso,
+          excedenteIngreso,
+          bonificacionRecibida,
+        ] as any);
+
+        const result = await service.getDetalle('campamento-uuid');
+
+        const participante = result.participantes[0];
+        expect(participante.totalPagado).toBe(300);
+        expect(participante.saldoPendiente).toBe(0);
+        expect(participante.estadoPago).toBe(EstadoPagoCampamento.PAGADO);
+        const ids = participante.pagos.map((p) => p.movimientoId);
+        expect(ids).toContain('exc-egreso');
+        expect(ids).not.toContain('exc-ingreso');
+        // ingresos sin excedente (400 + 50) − egreso de excedente (100)
+        expect(result.kpis.totalRecaudado).toBe(350);
+        expect(result.kpis.balance).toBe(350);
+      });
+
+      it('Review Focus 1: si se borró el pago, el aporte queda negativo y la deuda crece', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          excedenteEgreso,
+          excedenteIngreso,
+        ] as any);
+
+        const result = await service.getDetalle('campamento-uuid');
+
+        const participante = result.participantes[0];
+        expect(participante.totalPagado).toBe(-100);
+        expect(participante.saldoPendiente).toBe(400);
+        expect(participante.estadoPago).toBe(EstadoPagoCampamento.PENDIENTE);
+      });
+
+      it('getResumenFinanciero descuenta el excedente de lo recaudado', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          pago400,
+          excedenteEgreso,
+          excedenteIngreso,
+        ] as any);
+
+        const result = await service.getResumenFinanciero('campamento-uuid');
+
+        expect(result.totalRecaudado).toBe(300);
+        expect(result.saldo).toBe(300);
+      });
+
+      it('getPagosPorParticipante usa el aporte neto', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          pago400,
+          excedenteEgreso,
+          excedenteIngreso,
+        ] as any);
+
+        const [participante] =
+          await service.getPagosPorParticipante('campamento-uuid');
+
+        expect(participante.totalPagado).toBe(300);
+        expect(participante.saldoPendiente).toBe(0);
+        expect(participante.pagos).toHaveLength(1);
+      });
     });
 
     it('un educador con montoAsignado 0 aparece EXENTO con saldoPendiente 0', async () => {

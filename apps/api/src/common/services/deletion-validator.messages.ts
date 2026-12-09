@@ -25,6 +25,8 @@ export const DELETION_VALIDATOR_MESSAGES = {
     'No se puede eliminar: el movimiento forma parte de una operación compuesta (transferencia o pago mixto). Para eliminarlo, eliminá la operación desde su origen.',
   MOVIMIENTO_IS_CAMPAMENTO_PAGO: (): string =>
     'No se puede eliminar: el movimiento es un pago de campamento. Para eliminarlo, usá la opción de eliminar pago desde el campamento.',
+  MOVIMIENTO_IS_CAMPAMENTO_EXCEDENTE: (): string =>
+    'El excedente de campamento es parte de un cambio de precio y no se puede eliminar',
   MOVIMIENTO_IS_INSCRIPCION_OR_CUOTA: (): string =>
     'No se puede eliminar: el movimiento está asociado a una inscripción o cuota. Para eliminarlo, eliminá el pago desde la inscripción o cuota correspondiente.',
 } as const;

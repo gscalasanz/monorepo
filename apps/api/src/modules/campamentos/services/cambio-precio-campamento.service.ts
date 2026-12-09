@@ -28,6 +28,7 @@ import {
   calcularAjustePrecio,
   resolverPrecioNuevo,
 } from '../helpers/cambio-precio';
+import { aporteNetoPorPersona } from '../helpers/aporte-campamento';
 
 interface AplicarCambioPrecioParams {
   campamentoId: string;
@@ -173,7 +174,7 @@ export class CambioPrecioCampamentoService {
     dto: CambiarPrecioCampamentoDto,
   ): AjusteConParticipante[] {
     if (dto.aplicarA !== AplicarPrecioCampamento.TODOS) return [];
-    const aportes = this.aportePorPersona(movimientos);
+    const aportes = aporteNetoPorPersona(movimientos);
     const ajustes: AjusteConParticipante[] = [];
     for (const p of campamento.participantes ?? []) {
       if (p.deletedAt) continue;
@@ -206,27 +207,6 @@ export class CambioPrecioCampamentoService {
       });
     }
     return ajustes;
-  }
-
-  /**
-   * Aporte T por persona. Provisorio: suma de pagos de campamento; se
-   * reemplaza por el helper compartido `aporteNetoPorPersona`.
-   */
-  private aportePorPersona(movimientos: Movimiento[]): Map<string, number> {
-    const aportes = new Map<string, number>();
-    for (const m of movimientos) {
-      if (
-        m.deletedAt ||
-        m.tipo !== TipoMovimiento.INGRESO ||
-        m.concepto !== ConceptoMovimiento.CAMPAMENTO_PAGO ||
-        !m.responsableId
-      ) {
-        continue;
-      }
-      const actual = aportes.get(m.responsableId) ?? 0;
-      aportes.set(m.responsableId, roundCents(actual + Number(m.monto)));
-    }
-    return aportes;
   }
 
   private async actualizarCostos(

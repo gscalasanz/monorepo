@@ -18,6 +18,10 @@ import {
 import { CajaType, PersonaType, ConceptoMovimiento } from '../../common/enums';
 import { DeletionValidatorService } from '../../common/services/deletion-validator.service';
 import { MovimientosService } from '../movimientos/movimientos.service';
+import {
+  APORTE_NETO_CAMPAMENTO_SQL,
+  CONCEPTOS_APORTE_CAMPAMENTO_SQL,
+} from '../campamentos/helpers/aporte-campamento';
 
 const CAJAS_ERROR_MESSAGES = {
   AGRUPACION_SIN_CAJA:
@@ -414,10 +418,10 @@ export class CajasService {
         FROM campamentos c
         INNER JOIN campamento_participante cp ON cp.campamento_id = c.id AND cp."deletedAt" IS NULL
         LEFT JOIN (
-          SELECT responsable_id, campamento_id, SUM(monto) AS total_pagado
-          FROM movimientos
-          WHERE "deletedAt" IS NULL AND tipo = 'ingreso' AND concepto = 'campamento_pago'
-          GROUP BY responsable_id, campamento_id
+          SELECT m.responsable_id, m.campamento_id, ${APORTE_NETO_CAMPAMENTO_SQL('m')} AS total_pagado
+          FROM movimientos m
+          WHERE m."deletedAt" IS NULL AND m.concepto IN (${CONCEPTOS_APORTE_CAMPAMENTO_SQL})
+          GROUP BY m.responsable_id, m.campamento_id
         ) pagos ON pagos.responsable_id = cp.persona_id AND pagos.campamento_id = c.id
         WHERE c."deletedAt" IS NULL
       ),

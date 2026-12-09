@@ -21,6 +21,19 @@ Existe con **un solo consumidor** (reusar antes de crear otro): `PaginationQuery
 `PaginatedResponseDto<T>` · `PaginationMeta` (`dtos/`, hoy solo `movimientos`) y
 `resolveAllowedOrigins` · `DEFAULT_ALLOWED_ORIGINS` (`utils/cors-origins.util.ts`, `main.ts`).
 
+## Backend: aporte neto de campamento
+
+`apps/api/src/modules/campamentos/helpers/aporte-campamento.ts` — **única definición** de
+"cuánto aportó un participante a un campamento": `Σ INGRESO campamento_pago − Σ EGRESO
+campamento_excedente` (la pata INGRESO del excedente, en la caja personal, no cuenta).
+
+| Símbolo | Para qué | Consumidores |
+| --- | --- | --- |
+| `signoAporteCampamento(m)` | `1` / `-1` / `0` según tipo + concepto. | campamentos |
+| `aporteNeto(movs)` · `aporteNetoPorPersona(movs)` | Suma con signo (lista ya acotada) / por `responsableId`, con `roundCents`. | campamentos, cambio de precio, reportes, personas-dashboard |
+| `APORTE_NETO_CAMPAMENTO_SQL(alias)` · `CONCEPTOS_APORTE_CAMPAMENTO(_SQL)` | Misma regla en SQL agregado + lista de conceptos para `concepto IN (...)`. | campamentos (`getTotalDeudaCampamentos`), cajas (`deuda_camp`), reportes |
+| `totalesCampamento(movs)` | KPIs `totalRecaudado` (ingresos sin excedente − egresos excedente) / `totalGastado` / `totalPendienteReembolso`. | campamentos (detalle y resumen) |
+
 ## Backend: auth
 
 `apps/api/src/modules/auth/`.
