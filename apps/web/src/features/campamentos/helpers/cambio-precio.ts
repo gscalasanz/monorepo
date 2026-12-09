@@ -39,11 +39,10 @@ export function initialCambioPrecioDraft(actual: PreciosActuales): CambioPrecioD
  */
 function included(
   value: number | null,
-  current: number,
-  aplicarA: AplicarPrecioCampamento,
+  ctx: { readonly current: number; readonly aplicarA: AplicarPrecioCampamento },
 ): value is number {
   if (value === null) return false;
-  return aplicarA === APLICAR_PRECIO_CAMPAMENTO.TODOS || value !== current;
+  return ctx.aplicarA === APLICAR_PRECIO_CAMPAMENTO.TODOS || value !== ctx.current;
 }
 
 export function toCambioPrecioDto(
@@ -51,10 +50,10 @@ export function toCambioPrecioDto(
   actual: PreciosActuales,
 ): CambiarPrecioCampamentoDto {
   return {
-    ...(included(draft.costoPorPersona, actual.costoPorPersona, draft.aplicarA) && {
+    ...(included(draft.costoPorPersona, { current: actual.costoPorPersona, aplicarA: draft.aplicarA }) && {
       costoPorPersona: draft.costoPorPersona,
     }),
-    ...(included(draft.costoEducadores, actual.costoEducadores, draft.aplicarA) && {
+    ...(included(draft.costoEducadores, { current: actual.costoEducadores, aplicarA: draft.aplicarA }) && {
       costoEducadores: draft.costoEducadores,
     }),
     aplicarA: draft.aplicarA,
