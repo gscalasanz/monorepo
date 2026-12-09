@@ -22,6 +22,7 @@ interface PartSpec {
   B: number;
   T: number;
   deletedAt?: Date | null;
+  sinEgreso?: boolean;
 }
 
 describe('CambioPrecioCampamentoService', () => {
@@ -74,7 +75,7 @@ describe('CambioPrecioCampamentoService', () => {
             },
           ]
         : []),
-      ...(p.B > 0
+      ...(p.B > 0 && !p.sinEgreso
         ? [
             {
               id: `egreso-${p.id}`,
@@ -256,5 +257,31 @@ describe('CambioPrecioCampamentoService', () => {
     const real = await aplicar(dto);
     expect(preview.aplicado).toBe(false);
     expect(preview.ajustes).toEqual(real.ajustes);
+  });
+
+  describe('bonificación sin movimiento de egreso', () => {
+    const dto = { costoPorPersona: 200, aplicarA: TODOS };
+
+    it('aplicar lanza y no escribe nada', async () => {
+      armar([{ id: 'p1', A: 400, B: 200, T: 200, sinEgreso: true }]);
+      await expect(aplicar(dto)).rejects.toThrow(/Nombre p1/);
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+      expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+    });
+
+    it('previsualizar lanza el mismo error', async () => {
+      armar([{ id: 'p1', A: 400, B: 200, T: 200, sinEgreso: true }]);
+      await expect(service.previsualizar(CAMP_ID, dto)).rejects.toThrow(
+        /No se encontró el movimiento de la bonificación de: Nombre p1/,
+      );
+    });
+
+    it('no bloquea si la bonificación no cambia', async () => {
+      armar([{ id: 'p1', A: 400, B: 200, T: 100, sinEgreso: true }]);
+      const r = await aplicar({ costoPorPersona: 350, aplicarA: TODOS });
+      expect(r.ajustes).toHaveLength(1);
+      expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+    });
   });
 });

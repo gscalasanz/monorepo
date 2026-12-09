@@ -67,6 +67,7 @@ export class CambioPrecioCampamentoService {
       campamentoId,
     );
     const ajustes = this.construirAjustes(campamento, movimientos, dto);
+    this.validarAjustes(ajustes, movimientos);
     return this.armarResultado(false, campamento, dto, ajustes);
   }
 
@@ -85,7 +86,7 @@ export class CambioPrecioCampamentoService {
         where: { campamentoId },
       });
       const ajustes = this.construirAjustes(campamento, movimientos, dto);
-      this.validarSinExcedente(ajustes);
+      this.validarAjustes(ajustes, movimientos);
 
       await this.actualizarCostos(manager, campamento.id, dto);
       for (const ajuste of ajustes) {
@@ -111,6 +112,47 @@ export class CambioPrecioCampamentoService {
 
   private noEncontrado(id: string): NotFoundException {
     return new NotFoundException(`Campamento con ID ${id} no encontrado`);
+  }
+
+  /** Validaciones previas a escribir, compartidas por preview y aplicar. */
+  private validarAjustes(
+    ajustes: AjusteConParticipante[],
+    movimientos: Movimiento[],
+  ): void {
+    this.validarSinExcedente(ajustes);
+    this.validarEgresosPrevios(ajustes, movimientos);
+  }
+
+  private validarEgresosPrevios(
+    ajustes: AjusteConParticipante[],
+    movimientos: Movimiento[],
+  ): void {
+    const nombres = ajustes
+      .filter(
+        (a) =>
+          a.dto.montoBonificadoNuevo !== a.dto.montoBonificadoAnterior &&
+          a.dto.montoBonificadoAnterior > 0 &&
+          !this.buscarEgresoPrevio(movimientos, a.dto.personaId),
+      )
+      .map((a) => a.dto.nombre);
+    if (nombres.length > 0) {
+      throw new BadRequestException(
+        CAMBIO_PRECIO_MESSAGES.BONIFICACION_SIN_MOVIMIENTO(nombres),
+      );
+    }
+  }
+
+  private buscarEgresoPrevio(
+    movimientos: Movimiento[],
+    personaId: string,
+  ): Movimiento | undefined {
+    return movimientos.find(
+      (m) =>
+        m.tipo === TipoMovimiento.EGRESO &&
+        m.concepto === ConceptoMovimiento.BONIFICACION_OTORGADA &&
+        m.responsableId === personaId &&
+        !m.deletedAt,
+    );
   }
 
   private validarSinExcedente(ajustes: AjusteConParticipante[]): void {
@@ -217,13 +259,7 @@ export class CambioPrecioCampamentoService {
     const { ajuste, campamento, movimientos, registradoPorId } = params;
     const a = ajuste.dto;
     if (a.montoBonificadoNuevo !== a.montoBonificadoAnterior) {
-      const egresoPrevio = movimientos.find(
-        (m) =>
-          m.tipo === TipoMovimiento.EGRESO &&
-          m.concepto === ConceptoMovimiento.BONIFICACION_OTORGADA &&
-          m.responsableId === a.personaId &&
-          !m.deletedAt,
-      );
+      const egresoPrevio = this.buscarEgresoPrevio(movimientos, a.personaId);
       if (egresoPrevio) {
         await this.bonificacionesService.revertirConManager(
           manager,
