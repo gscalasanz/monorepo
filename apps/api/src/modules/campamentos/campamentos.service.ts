@@ -202,11 +202,11 @@ export class CampamentosService {
       campamentoId,
     );
 
-    // Lo ya aportado (aporte neto) no puede ser cubierto de nuevo por una
-    // bonificación: el máximo bonificable es el saldo pendiente, no el monto
-    // asignado completo (dejaría un pago > 100% del asignado).
+    // Máximo bonificable = saldo pendiente (asignado − aporte neto), acotado a [0, asignado].
     const aporte = aporteNetoPorPersona(movimientos).get(personaId) ?? 0;
-    const maxBonificable = roundCents(montoAsignado - aporte);
+    const maxBonificable = roundCents(
+      Math.max(0, Math.min(montoAsignado, montoAsignado - aporte)),
+    );
 
     if (monto > maxBonificable) {
       throw new BadRequestException(

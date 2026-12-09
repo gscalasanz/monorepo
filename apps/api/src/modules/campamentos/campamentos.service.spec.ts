@@ -686,6 +686,86 @@ describe('CampamentosService', () => {
       );
     });
 
+    describe('tope de la bonificación con aporte fuera de rango', () => {
+      const participante300 = {
+        id: 'cp-uuid',
+        campamentoId: 'campamento-uuid',
+        personaId: 'educador-uuid',
+        montoAsignado: 300,
+        montoBonificado: 100,
+      } as CampamentoParticipante;
+      const movAporte = (
+        id: string,
+        tipo: TipoMovimiento,
+        concepto: ConceptoMovimiento,
+        monto: string,
+      ) => ({ id, tipo, concepto, monto, responsableId: 'educador-uuid' });
+
+      beforeEach(() => {
+        campamentoParticipanteRepository.findOne.mockResolvedValue(
+          participante300,
+        );
+      });
+
+      it('con aporte negativo el tope es el monto asignado (acepta 300, rechaza 301)', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          movAporte(
+            'exc-egreso',
+            TipoMovimiento.EGRESO,
+            ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+            '100.00',
+          ),
+        ] as any);
+
+        await expect(
+          service.bonificarParticipante(
+            'campamento-uuid',
+            'educador-uuid',
+            301,
+          ),
+        ).rejects.toThrow(
+          'El monto bonificado no puede exceder el saldo pendiente ($300)',
+        );
+        await service.bonificarParticipante(
+          'campamento-uuid',
+          'educador-uuid',
+          300,
+        );
+        expect(bonificacionesService.otorgarConManager).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ monto: 300 }),
+        );
+      });
+
+      it('con aporte mayor al asignado se puede quitar la bonificación (monto 0)', async () => {
+        movimientosService.findByRelatedEntity.mockResolvedValue([
+          movAporte(
+            'pago',
+            TipoMovimiento.INGRESO,
+            ConceptoMovimiento.CAMPAMENTO_PAGO,
+            '400.00',
+          ),
+          movAporte(
+            'egreso-previo-uuid',
+            TipoMovimiento.EGRESO,
+            ConceptoMovimiento.BONIFICACION_OTORGADA,
+            '100.00',
+          ),
+        ] as any);
+
+        await expect(
+          service.quitarBonificacionParticipante(
+            'campamento-uuid',
+            'educador-uuid',
+          ),
+        ).resolves.toBeUndefined();
+        expect(bonificacionesService.revertirConManager).toHaveBeenCalledWith(
+          expect.anything(),
+          'egreso-previo-uuid',
+        );
+      });
+    });
+
     it('quitarBonificacionParticipante revierte sin otorgar una nueva', async () => {
       movimientosService.findByRelatedEntity.mockResolvedValue([
         {
