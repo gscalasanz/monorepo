@@ -20,6 +20,9 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import { CampamentosService } from './campamentos.service';
+import { CambioPrecioCampamentoService } from './services/cambio-precio-campamento.service';
+import { CambiarPrecioCampamentoDto } from './dtos/cambiar-precio-campamento.dto';
+import { CambioPrecioResultadoDto } from './dtos/cambio-precio-resultado.dto';
 import { CreateCampamentoDto } from './dtos/create-campamento.dto';
 import { UpdateCampamentoDto } from './dtos/update-campamento.dto';
 import { AddParticipanteDto } from './dtos/add-participante.dto';
@@ -34,7 +37,10 @@ import { ResultadoPagoDto } from '../pagos/dtos/resultado-pago.dto';
 @ApiTags('Campamentos')
 @Controller('campamentos')
 export class CampamentosController {
-  constructor(private readonly campamentosService: CampamentosService) {}
+  constructor(
+    private readonly campamentosService: CampamentosService,
+    private readonly cambioPrecioService: CambioPrecioCampamentoService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Listar todos los campamentos' })
@@ -138,6 +144,44 @@ export class CampamentosController {
     @Body() dto: UpdateCampamentoDto,
   ) {
     return this.campamentosService.update(id, dto);
+  }
+
+  @Post(':id/cambio-precio/preview')
+  @ApiOperation({
+    summary: 'Vista previa del cambio de precio del campamento',
+    description: 'Calcula los ajustes sin escribir nada.',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiResponse({ status: 201, type: CambioPrecioResultadoDto })
+  @ApiResponse({ status: 400, description: 'Datos inválidos' })
+  @ApiResponse({ status: 404, description: 'Campamento no encontrado' })
+  async previsualizarCambioPrecio(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CambiarPrecioCampamentoDto,
+  ): Promise<CambioPrecioResultadoDto> {
+    return this.cambioPrecioService.previsualizar(id, dto);
+  }
+
+  @Post(':id/cambio-precio')
+  @ApiOperation({
+    summary: 'Cambiar el precio del campamento',
+    description:
+      'Actualiza el precio y, con aplicarA=todos, reajusta a los participantes (bonificaciones incluidas) en una sola transacción.',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiResponse({ status: 201, type: CambioPrecioResultadoDto })
+  @ApiResponse({ status: 400, description: 'Datos inválidos' })
+  @ApiResponse({ status: 404, description: 'Campamento no encontrado' })
+  async cambiarPrecio(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CambiarPrecioCampamentoDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<CambioPrecioResultadoDto> {
+    return this.cambioPrecioService.aplicar({
+      campamentoId: id,
+      dto,
+      registradoPorId: userId,
+    });
   }
 
   @Post(':id/participantes')

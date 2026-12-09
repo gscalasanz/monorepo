@@ -1,6 +1,11 @@
 import { CampamentosController } from './campamentos.controller';
 import { CampamentosService } from './campamentos.service';
-import { EstadoPago, MedioPago } from '../../common/enums';
+import { CambioPrecioCampamentoService } from './services/cambio-precio-campamento.service';
+import {
+  AplicarPrecioCampamento,
+  EstadoPago,
+  MedioPago,
+} from '../../common/enums';
 
 /**
  * Caracterización del parseo de `fecha` en POST /campamentos/:id/gastos: el body trae un
@@ -10,9 +15,10 @@ describe('CampamentosController.registrarGasto (fecha)', () => {
   const registrarGasto = jest
     .fn<Promise<object>, unknown[]>()
     .mockResolvedValue({});
-  const controller = new CampamentosController({
-    registrarGasto,
-  } as unknown as CampamentosService);
+  const controller = new CampamentosController(
+    { registrarGasto } as unknown as CampamentosService,
+    {} as unknown as CambioPrecioCampamentoService,
+  );
 
   const llamarCon = (fecha?: string) =>
     controller.registrarGasto(
@@ -47,5 +53,32 @@ describe('CampamentosController.registrarGasto (fecha)', () => {
   it('sin fecha llega undefined (el service usa la fecha actual)', async () => {
     await llamarCon();
     expect(fechaEnviada()).toBeUndefined();
+  });
+});
+
+describe('CampamentosController cambio de precio', () => {
+  const previsualizar = jest.fn().mockResolvedValue({ aplicado: false });
+  const aplicar = jest.fn().mockResolvedValue({ aplicado: true });
+  const controller = new CampamentosController(
+    {} as unknown as CampamentosService,
+    { previsualizar, aplicar } as unknown as CambioPrecioCampamentoService,
+  );
+  const dto = {
+    costoPorPersona: 300,
+    aplicarA: AplicarPrecioCampamento.TODOS,
+  };
+
+  it('preview delega con id y dto', async () => {
+    await controller.previsualizarCambioPrecio('camp-uuid', dto);
+    expect(previsualizar).toHaveBeenCalledWith('camp-uuid', dto);
+  });
+
+  it('aplicar delega con campamentoId, dto y registradoPorId', async () => {
+    await controller.cambiarPrecio('camp-uuid', dto, 'user-uuid');
+    expect(aplicar).toHaveBeenCalledWith({
+      campamentoId: 'camp-uuid',
+      dto,
+      registradoPorId: 'user-uuid',
+    });
   });
 });

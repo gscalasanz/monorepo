@@ -4,6 +4,7 @@ import { Campamento } from './entities/campamento.entity';
 import { CampamentoParticipante } from './entities/campamento-participante.entity';
 import { CampamentosService } from './campamentos.service';
 import { CampamentosController } from './campamentos.controller';
+import { CambioPrecioCampamentoService } from './services/cambio-precio-campamento.service';
 import { PersonasModule } from '../personas/personas.module';
 import { CajasModule } from '../cajas/cajas.module';
 import { MovimientosModule } from '../movimientos/movimientos.module';
@@ -20,7 +21,7 @@ import { BonificacionesModule } from '../bonificaciones/bonificaciones.module';
     forwardRef(() => BonificacionesModule),
   ],
   controllers: [CampamentosController],
-  providers: [CampamentosService],
+  providers: [CampamentosService, CambioPrecioCampamentoService],
   exports: [CampamentosService],
 })
 export class CampamentosModule {}

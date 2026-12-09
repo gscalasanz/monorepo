@@ -6,3 +6,5 @@ export * from './campamento-detalle-query.dto';
 export * from './pagar-campamento.dto';
 export * from './update-participante-autorizacion.dto';
 export * from './bonificar-participante.dto';
+export * from './cambiar-precio-campamento.dto';
+export * from './cambio-precio-resultado.dto';

@@ -1,0 +1,260 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { CambioPrecioCampamentoService } from './cambio-precio-campamento.service';
+import { Campamento } from '../entities/campamento.entity';
+import { CampamentoParticipante } from '../entities/campamento-participante.entity';
+import { BonificacionesService } from '../../bonificaciones/bonificaciones.service';
+import { MovimientosService } from '../../movimientos/movimientos.service';
+import {
+  AplicarPrecioCampamento,
+  ConceptoMovimiento,
+  PersonaType,
+  TipoMovimiento,
+} from '../../../common/enums';
+
+const CAMP_ID = 'camp-1';
+const { TODOS, SOLO_NUEVOS } = AplicarPrecioCampamento;
+
+interface PartSpec {
+  id: string;
+  tipo?: PersonaType;
+  A: number;
+  B: number;
+  T: number;
+  deletedAt?: Date | null;
+}
+
+describe('CambioPrecioCampamentoService', () => {
+  const manager = { findOne: jest.fn(), find: jest.fn(), update: jest.fn() };
+  const campamentoRepository = { findOne: jest.fn() };
+  const bonificaciones = {
+    revertirConManager: jest.fn(),
+    otorgarConManager: jest.fn(),
+  };
+  const movimientosService = { findByRelatedEntity: jest.fn() };
+  const dataSource = {
+    transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
+  };
+  const service = new CambioPrecioCampamentoService(
+    campamentoRepository as never,
+    bonificaciones as unknown as BonificacionesService,
+    movimientosService as unknown as MovimientosService,
+    dataSource as unknown as DataSource,
+  );
+
+  const armar = (parts: PartSpec[]) => {
+    const campamento = {
+      id: CAMP_ID,
+      nombre: 'Verano',
+      costoPorPersona: '400',
+      costoEducadores: '100',
+      participantes: parts.map((p) => ({
+        id: `cp-${p.id}`,
+        personaId: p.id,
+        montoAsignado: String(p.A),
+        montoBonificado: String(p.B),
+        deletedAt: p.deletedAt ?? null,
+        persona: {
+          id: p.id,
+          nombre: `Nombre ${p.id}`,
+          tipo: p.tipo ?? PersonaType.PROTAGONISTA,
+        },
+      })),
+    };
+    const movimientos = parts.flatMap((p) => [
+      ...(p.T > 0
+        ? [
+            {
+              id: `pago-${p.id}`,
+              tipo: TipoMovimiento.INGRESO,
+              concepto: ConceptoMovimiento.CAMPAMENTO_PAGO,
+              responsableId: p.id,
+              monto: String(p.T),
+              deletedAt: null,
+            },
+          ]
+        : []),
+      ...(p.B > 0
+        ? [
+            {
+              id: `egreso-${p.id}`,
+              tipo: TipoMovimiento.EGRESO,
+              concepto: ConceptoMovimiento.BONIFICACION_OTORGADA,
+              responsableId: p.id,
+              monto: String(p.B),
+              deletedAt: null,
+            },
+          ]
+        : []),
+    ]);
+    manager.findOne.mockResolvedValue(campamento);
+    manager.find.mockResolvedValue(movimientos);
+    campamentoRepository.findOne.mockResolvedValue(campamento);
+    movimientosService.findByRelatedEntity.mockResolvedValue(movimientos);
+  };
+
+  const aplicar = (dto: Parameters<typeof service.aplicar>[0]['dto']) =>
+    service.aplicar({ campamentoId: CAMP_ID, dto, registradoPorId: 'u1' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('sin precios lanza SIN_PRECIO', async () => {
+    await expect(aplicar({ aplicarA: TODOS })).rejects.toThrow(
+      new BadRequestException('Indicá al menos un precio nuevo'),
+    );
+    await expect(
+      service.previsualizar(CAMP_ID, { aplicarA: TODOS }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('campamento inexistente lanza NotFound', async () => {
+    manager.findOne.mockResolvedValue(null);
+    await expect(
+      aplicar({ costoPorPersona: 300, aplicarA: TODOS }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('solo_nuevos actualiza solo el campamento', async () => {
+    armar([{ id: 'p1', A: 400, B: 100, T: 200 }]);
+    const r = await aplicar({ costoPorPersona: 300, aplicarA: SOLO_NUEVOS });
+    expect(r.ajustes).toEqual([]);
+    expect(r.aplicado).toBe(true);
+    expect(manager.update).toHaveBeenCalledTimes(1);
+    expect(manager.update).toHaveBeenCalledWith(Campamento, CAMP_ID, {
+      costoPorPersona: 300,
+    });
+    expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+    expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+  });
+
+  it('todos 400->300 con B100 T200: sin devolución ni cuenta', async () => {
+    armar([{ id: 'p1', A: 400, B: 100, T: 200 }]);
+    const r = await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+    expect(r.ajustes).toHaveLength(1);
+    expect(r.ajustes[0]).toMatchObject({
+      devueltoAlFondo: 0,
+      acreditadoACuenta: 0,
+      montoAsignadoNuevo: 300,
+    });
+    expect(manager.update).toHaveBeenCalledWith(
+      CampamentoParticipante,
+      'cp-p1',
+      { montoAsignado: 300, montoBonificado: 100 },
+    );
+    expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+  });
+
+  it('todos 400->200 con B200 T200: revierte sin re-otorgar', async () => {
+    armar([{ id: 'p1', A: 400, B: 200, T: 200 }]);
+    const r = await aplicar({ costoPorPersona: 200, aplicarA: TODOS });
+    expect(bonificaciones.revertirConManager).toHaveBeenCalledWith(
+      manager,
+      'egreso-p1',
+    );
+    expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+    expect(manager.update).toHaveBeenCalledWith(
+      CampamentoParticipante,
+      'cp-p1',
+      { montoAsignado: 200, montoBonificado: 0 },
+    );
+    expect(r.totales).toEqual({
+      devueltoAlFondo: 200,
+      acreditadoACuentas: 0,
+      participantesAfectados: 1,
+    });
+  });
+
+  it('todos 400->350: B200 T100 no cambia la bonificación', async () => {
+    armar([{ id: 'p1', A: 400, B: 200, T: 100 }]);
+    await aplicar({ costoPorPersona: 350, aplicarA: TODOS });
+    expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+    expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+  });
+
+  it('todos 400->350 con B200 T200: revierte y re-otorga 150', async () => {
+    armar([{ id: 'p1', A: 400, B: 200, T: 200 }]);
+    await aplicar({ costoPorPersona: 350, aplicarA: TODOS });
+    expect(bonificaciones.revertirConManager).toHaveBeenCalledWith(
+      manager,
+      'egreso-p1',
+    );
+    expect(bonificaciones.otorgarConManager).toHaveBeenCalledWith(manager, {
+      personaId: 'p1',
+      monto: 150,
+      campamentoId: CAMP_ID,
+      descripcion: 'Bonificación campamento "Verano"',
+      registradoPorId: 'u1',
+    });
+  });
+
+  it('todos con el mismo precio no escribe participantes', async () => {
+    armar([{ id: 'p1', A: 400, B: 0, T: 0 }]);
+    const r = await aplicar({ costoPorPersona: 400, aplicarA: TODOS });
+    expect(r.ajustes).toEqual([]);
+    expect(manager.update).toHaveBeenCalledTimes(1);
+    expect(manager.update).toHaveBeenCalledWith(Campamento, CAMP_ID, {
+      costoPorPersona: 400,
+    });
+  });
+
+  it('educador a costo 0 con B50 revierte, no otorga y asigna 0', async () => {
+    armar([{ id: 'e1', tipo: PersonaType.EDUCADOR, A: 100, B: 50, T: 0 }]);
+    await aplicar({ costoEducadores: 0, aplicarA: TODOS });
+    expect(bonificaciones.revertirConManager).toHaveBeenCalledWith(
+      manager,
+      'egreso-e1',
+    );
+    expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
+    expect(manager.update).toHaveBeenCalledWith(
+      CampamentoParticipante,
+      'cp-e1',
+      { montoAsignado: 0, montoBonificado: 0 },
+    );
+  });
+
+  it('solo costoPorPersona deja educadores intactos', async () => {
+    armar([
+      { id: 'p1', A: 400, B: 0, T: 0 },
+      { id: 'e1', tipo: PersonaType.EDUCADOR, A: 100, B: 0, T: 0 },
+    ]);
+    const r = await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+    expect(r.ajustes.map((a) => a.personaId)).toEqual(['p1']);
+    expect(r.costoEducadores).toBe(100);
+    expect(r.costoPorPersona).toBe(300);
+    expect(manager.update).not.toHaveBeenCalledWith(
+      CampamentoParticipante,
+      'cp-e1',
+      expect.anything(),
+    );
+  });
+
+  it('ignora participantes dados de baja', async () => {
+    armar([{ id: 'p1', A: 400, B: 0, T: 0, deletedAt: new Date() }]);
+    const r = await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+    expect(r.ajustes).toEqual([]);
+  });
+
+  it('excedente > 0 lanza y no escribe nada', async () => {
+    armar([
+      { id: 'p1', A: 400, B: 0, T: 400 },
+      { id: 'p2', A: 400, B: 0, T: 0 },
+    ]);
+    await expect(
+      aplicar({ costoPorPersona: 300, aplicarA: TODOS }),
+    ).rejects.toThrow(/Nombre p1/);
+    expect(manager.update).not.toHaveBeenCalled();
+    expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
+  });
+
+  it('previsualizar devuelve los mismos ajustes que aplicar sin transacción', async () => {
+    armar([{ id: 'p1', A: 400, B: 200, T: 200 }]);
+    const dto = { costoPorPersona: 350, aplicarA: TODOS };
+    const preview = await service.previsualizar(CAMP_ID, dto);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    const real = await aplicar(dto);
+    expect(preview.aplicado).toBe(false);
+    expect(preview.ajustes).toEqual(real.ajustes);
+  });
+});
