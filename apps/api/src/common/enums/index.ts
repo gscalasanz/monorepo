@@ -6,6 +6,7 @@
  * Ver docs/adr/0001-representacion-enums.md.
  */
 export {
+  AplicarPrecioCampamento,
   CajaType,
   CargoEducador,
   CategoriaMovimiento,

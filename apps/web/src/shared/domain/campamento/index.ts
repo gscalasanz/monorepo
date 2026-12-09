@@ -1,6 +1,9 @@
 export {
+  APLICAR_PRECIO_CAMPAMENTO,
+  APLICAR_PRECIO_LABELS,
   ESTADO_PAGO_CAMPAMENTO,
   ESTADO_PAGO_CAMPAMENTO_LABELS,
+  type AplicarPrecioCampamento,
   type EstadoPagoCampamento,
 } from './enums';
 export {

@@ -4,12 +4,21 @@
  * de UI y se quedan en web.
  */
 import {
+  AplicarPrecioCampamento as APLICAR_PRECIO_CAMPAMENTO,
   EstadoPagoCampamento as ESTADO_PAGO_CAMPAMENTO,
+  type AplicarPrecioCampamento,
   type EstadoPagoCampamento,
 } from '@scout/shared/enums';
 
-export { ESTADO_PAGO_CAMPAMENTO };
-export type { EstadoPagoCampamento };
+export { APLICAR_PRECIO_CAMPAMENTO, ESTADO_PAGO_CAMPAMENTO };
+export type { AplicarPrecioCampamento, EstadoPagoCampamento };
+
+export const APLICAR_PRECIO_LABELS: Readonly<
+  Record<AplicarPrecioCampamento, string>
+> = {
+  solo_nuevos: 'Solo participantes nuevos',
+  todos: 'Todos los participantes',
+};
 
 export const ESTADO_PAGO_CAMPAMENTO_LABELS: Readonly<
   Record<EstadoPagoCampamento, string>

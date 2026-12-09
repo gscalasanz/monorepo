@@ -1,4 +1,8 @@
 {
+  "AplicarPrecioCampamento": [
+    "solo_nuevos",
+    "todos"
+  ],
   "CajaType": [
     "grupo",
     "rama_manada",
