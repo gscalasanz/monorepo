@@ -684,6 +684,43 @@ describe('CambiarPrecioDialog', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('editar con un preview pendiente: al resolver sigue en el paso 1', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    api.previewCambioPrecio.mockReturnValue(new Promise((r) => (resolve = r)));
+    const dialog = await openAndPreview();
+    await userEvent.type(within(dialog).getByLabelText(/Precio por participante/), '1');
+    resolve(PREVIEW);
+    await waitFor(() => expect(api.previewCambioPrecio).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(dialog).queryByRole('list', { name: 'Ajustes por participante' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    expect(api.aplicarCambioPrecio).not.toHaveBeenCalled();
+  });
+
+  it('tras un error al confirmar, editar y previsualizar no deja el error viejo', async () => {
+    api.previewCambioPrecio.mockResolvedValue(PREVIEW);
+    api.aplicarCambioPrecio.mockRejectedValue(new Error('Excedente no soportado'));
+    const dialog = await openAndPreview();
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Confirmar' }));
+    await within(dialog).findByText('Excedente no soportado');
+    const price = within(dialog).getByLabelText(/Precio por participante/);
+    await userEvent.clear(price);
+    await userEvent.type(price, '31000');
+    expect(within(dialog).queryByText('Excedente no soportado')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
+    await within(dialog).findByRole('list', { name: 'Ajustes por participante' });
+    expect(within(dialog).queryByText('Excedente no soportado')).toBeNull();
+  });
+
+  it('confirmar envía exactamente el dto de la vista previa mostrada', async () => {
+    api.previewCambioPrecio.mockResolvedValue(PREVIEW);
+    api.aplicarCambioPrecio.mockResolvedValue({ ...PREVIEW, aplicado: true });
+    const dialog = await openAndPreview();
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(api.aplicarCambioPrecio).toHaveBeenCalled());
+    expect(api.aplicarCambioPrecio.mock.calls[0]?.[1]).toBe(api.previewCambioPrecio.mock.calls[0]?.[1]);
+  });
+
   it('sin ningún precio nuevo no llama al preview', async () => {
     api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
     render(<CampamentoDetailView id="cam-1" />);

@@ -14,6 +14,8 @@ export interface DialogSubmit<T> {
   /** Mensaje del último intento fallido (el diálogo queda abierto). */
   readonly error: string | null;
   readonly submit: (values: T) => Promise<void>;
+  /** Descarta el mensaje del último intento fallido. */
+  readonly clearError: () => void;
   /** `onOpenChange` que no deja cerrar mientras se guarda. */
   readonly handleOpenChange: (open: boolean) => void;
 }
@@ -54,5 +56,7 @@ export function useDialogSubmit<T>({
     [saving, onOpenChange],
   );
 
-  return { saving, error, submit, handleOpenChange };
+  const clearError = useCallback((): void => setError(null), []);
+
+  return { saving, error, submit, clearError, handleOpenChange };
 }

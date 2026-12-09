@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { extractErrorMessage } from '@/shared/api';
 import { useDialogSubmit } from '@/shared/components/finanzas';
@@ -30,10 +30,17 @@ export interface UseCambioPrecioFormParams {
  * con `result` confirma. Editar cualquier campo descarta la vista previa para
  * que lo confirmado sea siempre lo que se vio.
  */
+interface Preview {
+  readonly dto: CambiarPrecioCampamentoDto;
+  readonly result: CambioPrecioResultado;
+}
+
 export function useCambioPrecioForm(params: UseCambioPrecioFormParams) {
   const { actual, onPreview } = params;
   const [draft, setDraft] = useState(() => initialCambioPrecioDraft(actual));
-  const [result, setResult] = useState<CambioPrecioResultado | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  /** Sube con cada edición: invalida las vistas previas en vuelo. */
+  const revision = useRef(0);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
@@ -46,17 +53,21 @@ export function useCambioPrecioForm(params: UseCambioPrecioFormParams) {
 
   const update = (patch: Partial<CambioPrecioDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setResult(null);
+    revision.current += 1;
+    setPreview(null);
     setPreviewError(null);
+    dialog.clearError();
   };
 
   const runPreview = async () => {
+    const started = revision.current;
     setPreviewing(true);
     setPreviewError(null);
     try {
-      setResult(await onPreview(dto));
+      const result = await onPreview(dto);
+      if (started === revision.current) setPreview({ dto, result });
     } catch (cause) {
-      setPreviewError(extractErrorMessage(cause));
+      if (started === revision.current) setPreviewError(extractErrorMessage(cause));
     } finally {
       setPreviewing(false);
     }
@@ -64,13 +75,13 @@ export function useCambioPrecioForm(params: UseCambioPrecioFormParams) {
 
   const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (result) return void dialog.submit(dto);
+    if (preview) return void dialog.submit(preview.dto);
     setShowErrors(true);
     if (Object.keys(errors).length === 0) void runPreview();
   };
 
   const shown = showErrors ? errors : {};
   const error =
-    shown.form ?? previewError ?? (result ? dialog.error : null) ?? null;
-  return { draft, update, result, previewing, dialog, onFormSubmit, errors: shown, error };
+    shown.form ?? previewError ?? (preview ? dialog.error : null) ?? null;
+  return { draft, update, result: preview?.result ?? null, previewing, dialog, onFormSubmit, errors: shown, error };
 }
