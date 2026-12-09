@@ -21,6 +21,8 @@ import { UpdateMovimientoDto } from './dtos/update-movimiento.dto';
 import { FilterMovimientosDto } from './dtos/filter-movimientos.dto';
 import { CreateTransferenciaDto } from './dtos/create-transferencia.dto';
 import { CajasService } from '../cajas/cajas.service';
+import { Caja } from '../cajas/entities/caja.entity';
+import { Persona } from '../personas/entities/persona.entity';
 import { PersonasService } from '../personas/personas.service';
 import { PaginatedResponseDto } from '../../common/dtos';
 import {
@@ -467,7 +469,7 @@ export class MovimientosService {
     dto: CreateMovimientoDto,
     registradoPorId?: string,
   ): Promise<Movimiento> {
-    await this.validateCreateDtoReferences(dto);
+    await this.validateCreateDtoReferences(dto, manager);
     const entity = manager.create(
       Movimiento,
       this.buildMovimientoPayload(dto, registradoPorId),
@@ -652,14 +654,50 @@ export class MovimientosService {
 
   // ----- create helpers (private) -----
 
+  /**
+   * Con `manager`, las referencias se resuelven dentro de esa transacción
+   * (ve filas aún no commiteadas, p. ej. una caja recién creada); sin él,
+   * se delega en los servicios. Mismos errores en ambos caminos.
+   */
   private async validateCreateDtoReferences(
     dto: CreateMovimientoDto,
+    manager?: EntityManager,
   ): Promise<void> {
     assertPersonaAReembolsar(dto);
-    await this.cajasService.findOne(dto.cajaId);
-    await this.personasService.findOne(dto.responsableId);
+    if (!manager) {
+      await this.cajasService.findOne(dto.cajaId);
+      await this.personasService.findOne(dto.responsableId);
+      if (dto.personaAReembolsarId) {
+        await this.personasService.findOne(dto.personaAReembolsarId);
+      }
+      return;
+    }
+    await this.assertExisteEnManager(manager, Caja, dto.cajaId, 'Caja');
+    await this.assertExisteEnManager(
+      manager,
+      Persona,
+      dto.responsableId,
+      'Persona',
+    );
     if (dto.personaAReembolsarId) {
-      await this.personasService.findOne(dto.personaAReembolsarId);
+      await this.assertExisteEnManager(
+        manager,
+        Persona,
+        dto.personaAReembolsarId,
+        'Persona',
+      );
+    }
+  }
+
+  private async assertExisteEnManager(
+    manager: EntityManager,
+    entity: typeof Caja | typeof Persona,
+    id: string,
+    etiqueta: 'Caja' | 'Persona',
+  ): Promise<void> {
+    const encontrada = await manager.findOne(entity, { where: { id } });
+    if (!encontrada) {
+      throw new NotFoundException(`${etiqueta} con ID ${id} no encontrada`);
     }
   }
 

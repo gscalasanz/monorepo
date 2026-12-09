@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { MovimientosService } from './movimientos.service';
 import { Movimiento } from './entities/movimiento.entity';
 import { CajasService } from '../cajas/cajas.service';
+import { Caja } from '../cajas/entities/caja.entity';
+import { Persona } from '../personas/entities/persona.entity';
 import { PersonasService } from '../personas/personas.service';
 import { DeletionValidatorService } from '../../common/services/deletion-validator.service';
 import {
@@ -191,6 +193,72 @@ describe('MovimientosService', () => {
           expect.objectContaining({ fecha: FIXED_NOW }),
         );
       });
+    });
+  });
+
+  describe('createWithManager - referencias dentro de la transacción', () => {
+    const dto: CreateMovimientoDto = {
+      cajaId: 'caja-uuid',
+      tipo: TipoMovimiento.INGRESO,
+      monto: 100,
+      concepto: ConceptoMovimiento.INSCRIPCION_GRUPO,
+      responsableId: 'persona-uuid',
+      estadoPago: EstadoPago.PAGADO,
+    };
+    const buildManager = (existentes: Array<'caja' | 'persona'>) => {
+      const m = {
+        findOne: jest.fn((entity: unknown) => {
+          if (entity === Caja)
+            return Promise.resolve(
+              existentes.includes('caja') ? mockCaja : null,
+            );
+          if (entity === Persona)
+            return Promise.resolve(
+              existentes.includes('persona') ? mockPersona : null,
+            );
+          return Promise.resolve(null);
+        }),
+        create: jest.fn().mockReturnValue(mockMovimiento),
+        save: jest.fn().mockResolvedValue(mockMovimiento),
+      };
+      return m;
+    };
+
+    it('resuelve caja y persona a través del manager, no de los servicios', async () => {
+      const m = buildManager(['caja', 'persona']);
+
+      await service.createWithManager(m as unknown as EntityManager, dto);
+
+      expect(m.findOne).toHaveBeenCalledWith(
+        Caja,
+        expect.objectContaining({ where: { id: 'caja-uuid' } }),
+      );
+      expect(m.findOne).toHaveBeenCalledWith(
+        Persona,
+        expect.objectContaining({ where: { id: 'persona-uuid' } }),
+      );
+      expect(cajasService.findOne).not.toHaveBeenCalled();
+      expect(personasService.findOne).not.toHaveBeenCalled();
+      expect(m.save).toHaveBeenCalled();
+    });
+
+    it('caja inexistente en el manager lanza NotFound con el mismo mensaje', async () => {
+      const m = buildManager(['persona']);
+      await expect(
+        service.createWithManager(m as unknown as EntityManager, dto),
+      ).rejects.toThrow(
+        new NotFoundException('Caja con ID caja-uuid no encontrada'),
+      );
+      expect(m.save).not.toHaveBeenCalled();
+    });
+
+    it('responsable inexistente lanza NotFound con el mismo mensaje', async () => {
+      const m = buildManager(['caja']);
+      await expect(
+        service.createWithManager(m as unknown as EntityManager, dto),
+      ).rejects.toThrow(
+        new NotFoundException('Persona con ID persona-uuid no encontrada'),
+      );
     });
   });
 
