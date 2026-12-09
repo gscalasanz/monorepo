@@ -14,8 +14,13 @@ export interface CreateCampamentoDto {
   readonly cuotasBase?: number;
 }
 
-/** `PATCH /campamentos/:id` */
-export type UpdateCampamentoDto = Partial<CreateCampamentoDto>;
+/**
+ * `PATCH /campamentos/:id`. Sin costos: el precio solo cambia con
+ * `POST /campamentos/:id/cambio-precio` (el api rechaza los costos con 400).
+ */
+export type UpdateCampamentoDto = Partial<
+  Omit<CreateCampamentoDto, 'costoPorPersona' | 'costoEducadores'>
+>;
 
 /** `POST /campamentos/:id/participantes` */
 export interface AddParticipanteDto {

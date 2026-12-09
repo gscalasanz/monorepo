@@ -69,6 +69,8 @@ export const FORM_COPY = {
   COSTO_EDUCADORES_NEGATIVO: 'El aporte de educadores no puede ser negativo',
   COSTO_EDUCADORES_HINT:
     '$0 = los educadores quedan exentos y no se les registran pagos ni bonificaciones. Si ponés un monto, cada educador que no aporte consume ese monto del fondo solidario al bonificarlo — dejalo en 0 salvo que se espere cobrarles.',
+  COSTO_SOLO_LECTURA_HINT:
+    'Para cambiar el precio usá «Cambiar precio» en el detalle del campamento',
   DESCRIPCION: 'Descripción',
   DESCRIPCION_PLACEHOLDER: 'Descripción del campamento (opcional)',
   CANCEL: 'Cancelar',

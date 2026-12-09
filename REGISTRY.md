@@ -29,6 +29,7 @@
 | `ApiError` · `isApiError` · `extractErrorMessage` · `nestMessageOf` | api (web) | `apps/web/src/shared/api/api-error.ts` → [api](./REGISTRY-detail/api.md#errores) |
 | `API_ENDPOINTS` · `QUERY_PARAMS` · `HTTP_CONFIG` · `buildUrl` · `API_BASE_URL` | api (web) | `apps/web/src/shared/api/` → [api](./REGISTRY-detail/api.md#endpoints) |
 | `apiClient` (`get`/`post`/`patch`/`delete`/`getBlob`/`getText`) · `createApiClient` | api (web) | `apps/web/src/shared/api/api-client.ts` → [api](./REGISTRY-detail/api.md#cliente) |
+| `AplicarPrecioCampamento` (`solo_nuevos` · `todos`) · web `APLICAR_PRECIO_CAMPAMENTO` · `APLICAR_PRECIO_LABELS` | domain (shared + web/campamento) | `packages/shared/src/enums/campamento.ts` · `apps/web/src/shared/domain/campamento/enums.ts` → [domain](./REGISTRY-detail/domain.md#scoutsharedenums) |
 | `aporteNetoPorPersona` · `aporteNeto` · `signoAporteCampamento` · `APORTE_NETO_CAMPAMENTO_SQL` · `CONCEPTOS_APORTE_CAMPAMENTO` · `totalesCampamento` | api (backend/campamentos) | `apps/api/src/modules/campamentos/helpers/aporte-campamento.ts` → [api](./REGISTRY-detail/api.md#backend-aporte-neto-de-campamento) |
 | `APP_ROUTES` · `PERSONA_TYPE_ROUTES` · `cajasHref` · `movimientosHref` · `personaHref` · `movimientoEditHref` · `CAJAS_TAB` · `MOVIMIENTOS_LIST_PARAMS` · `UI_CONFIG` · `LOCALE` · `CURRENCY` | domain (web/constants) | `apps/web/src/shared/constants/` → [domain](./REGISTRY-detail/domain.md#links-entre-pantallas) |
 | `APP_TIMEZONE` (alias de `BSAS_TIME_ZONE`) | api (backend/constants) | `apps/api/src/common/constants/app.constants.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
@@ -39,7 +40,9 @@
 | `BarChartCard` · `DonutChart` · `Sparkline` · `KpiStrip` · `ProgressTrack` · `StatCard` · `DistributionBar` · `ChartLegend` · `SERIES_COLORS` | ui (gráficos) | `apps/web/src/shared/components/charts/` → [ui](./REGISTRY-detail/ui.md#gráficos--sharedcomponentscharts) |
 | `BaseEntity` (UUID, timestamps, soft delete) | api (backend) | `apps/api/src/common/entities/base.entity.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
 | `Button` | ui | `apps/web/src/shared/components/ui/button.tsx` → [ui](./REGISTRY-detail/ui.md#button--sharedcomponentsuibuttontsx) |
+| `CajasService.getOrCreateCajaPersonalConManager` | api (backend/cajas) | `apps/api/src/modules/cajas/cajas.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `calculateEventProfit` · `calculateProfitBySeller` | domain (web/evento) | `apps/web/src/shared/domain/evento/profit.ts` |
+| `CambioPrecioCampamentoService` (`preview` · `aplicar`) — `POST /campamentos/:id/cambio-precio[/preview]` | api (backend/campamentos) | `apps/api/src/modules/campamentos/services/cambio-precio-campamento.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `cn` | ui (lib) | `apps/web/src/shared/lib/utils.ts` → [ui](./REGISTRY-detail/ui.md#cn--sharedlibutilsts) |
 | `confirmDialog` · `ConfirmDialogHost` · `errorHintFor` | ui (feedback) | `apps/web/src/shared/confirm/` → [ui](./REGISTRY-detail/ui.md#confirmación--sharedconfirm) |
 | `createFakeFetch` | testing | `apps/web/src/shared/api/testing/fake-fetch.ts` → [testing](./REGISTRY-detail/testing.md) |
@@ -68,6 +71,7 @@
 | `publishGlobalError` · `useGlobalErrors` · `dismissGlobalError` · `globalErrorStore` | api (web) | `apps/web/src/shared/api/global-errors.ts` → [api](./REGISTRY-detail/api.md#errores-globales) |
 | `readItem` · `writeItem` · `removeItem` | domain (web/storage) | `apps/web/src/shared/storage/` (Web Storage SSR-safe) |
 | `registerAuthBridge` · `setActivityListener` · `bearerHeaders` | api (web) | `apps/web/src/shared/api/registry.ts` → [api](./REGISTRY-detail/api.md#cliente) |
+| `roundCents(value)` | api (backend/common) | `apps/api/src/common/utils/money.util.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
 | ReUI/shadcn vendorizado (`button`, `select`, `dialog`, `sheet`, `data-grid`…) | ui (vendor) | `apps/web/src/shared/components/reui/` → [ui](./REGISTRY-detail/ui.md#reui--shadcn-vendorizado--sharedcomponentsreui) |
 | `RowActionsMenu` · `RowAction` | ui (datos) | `apps/web/src/shared/components/data/row-actions-menu.tsx` → [ui](./REGISTRY-detail/ui.md#rowactionsmenu--sharedcomponentsdatarow-actions-menutsx) |
 | Fixtures de dominio (`MOVIMIENTO_FIXTURE`, `PROTAGONISTA_FIXTURE`… + `omitKeys`) | testing | `apps/web/src/shared/domain/testing/fixtures.ts` → [testing](./REGISTRY-detail/testing.md) |

@@ -11,6 +11,7 @@ import {
   campamentoFieldsSchema,
   campamentoFormSchema,
   toCampamentoDto,
+  toUpdateCampamentoDto,
   type CampamentoDraft,
   type CampamentoValues,
 } from '@/features/campamentos/helpers/campamento-form';
@@ -40,9 +41,10 @@ function rangeErrorOf(
 
 /** Crea o actualiza; devuelve el id guardado o `null` si falló (el toast global ya avisó). */
 async function persist(values: CampamentoValues, id?: string): Promise<string | null> {
-  const dto = toCampamentoDto(values);
   try {
-    const saved = id ? await updateCampamento(id, dto) : await createCampamento(dto);
+    const saved = id
+      ? await updateCampamento(id, toUpdateCampamentoDto(values))
+      : await createCampamento(toCampamentoDto(values));
     notify.success(id ? C.UPDATED : C.CREATED);
     return saved.id;
   } catch {
@@ -89,6 +91,8 @@ export function useCampamentoForm({ initial, id }: CampamentoFormOptions) {
     fechaFin: validation.errors.fechaFin ?? rangeErrorOf(parsed),
   };
   return {
+    /** Edición: los costos son de solo lectura. */
+    isEdit: id !== undefined,
     values: form.values,
     errors,
     valid: validation.valid,

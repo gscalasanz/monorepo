@@ -168,7 +168,7 @@ export class CampamentoKpisDto {
   @ApiProperty({
     type: Number,
     example: 250000,
-    description: 'Total a recaudar = costoPorPersona * participantes.length',
+    description: 'Suma de montoAsignado de los participantes',
   })
   totalARecaudar!: number;
 

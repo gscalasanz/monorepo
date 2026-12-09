@@ -1,10 +1,14 @@
 'use client';
 
+import { Wallet } from 'lucide-react';
+
+import { formatMoney } from '@/shared/format';
 import {
   DateField,
   FormCard,
   MoneyField,
   NumberField,
+  ReadonlyInfo,
   TextField,
   TextareaField,
 } from '@/shared/components/ui/form';
@@ -43,7 +47,45 @@ function FechasFields({ form }: { readonly form: Form }) {
   );
 }
 
+function CuotasField({ form }: { readonly form: Form }) {
+  return (
+    <NumberField
+      label={C.CUOTAS}
+      required
+      min={L.CUOTAS_MIN}
+      max={L.CUOTAS_MAX}
+      placeholder={String(L.DEFAULT_CUOTAS)}
+      {...bind(form, 'cuotasBase')}
+      valid={form.valid.cuotasBase}
+    />
+  );
+}
+
+/** Edición: el precio no se edita acá, se cambia desde el detalle. */
+function CostosReadonly({ form }: { readonly form: Form }) {
+  const { costoPorPersona, costoEducadores } = form.values;
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ReadonlyInfo
+          label={C.COSTO}
+          icon={Wallet}
+          title={formatMoney(costoPorPersona ?? 0)}
+        />
+        <CuotasField form={form} />
+      </div>
+      <ReadonlyInfo
+        label={C.COSTO_EDUCADORES}
+        icon={Wallet}
+        title={formatMoney(costoEducadores ?? 0)}
+      />
+      <p className="text-xs text-ink-muted">{C.COSTO_SOLO_LECTURA_HINT}</p>
+    </>
+  );
+}
+
 function CostosFields({ form }: { readonly form: Form }) {
+  if (form.isEdit) return <CostosReadonly form={form} />;
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -55,15 +97,7 @@ function CostosFields({ form }: { readonly form: Form }) {
           {...bind(form, 'costoPorPersona')}
           valid={form.valid.costoPorPersona}
         />
-        <NumberField
-          label={C.CUOTAS}
-          required
-          min={L.CUOTAS_MIN}
-          max={L.CUOTAS_MAX}
-          placeholder={String(L.DEFAULT_CUOTAS)}
-          {...bind(form, 'cuotasBase')}
-          valid={form.valid.cuotasBase}
-        />
+        <CuotasField form={form} />
       </div>
       <MoneyField
         label={C.COSTO_EDUCADORES}

@@ -308,6 +308,29 @@ describe('CampamentoFormView', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Actualizar' })).toBeEnabled();
   });
+
+  it('edición: los costos son solo lectura, con la pista de «Cambiar precio»', async () => {
+    api.fetchCampamento.mockResolvedValue(CAMPAMENTO);
+    api.updateCampamento.mockResolvedValue(CAMPAMENTO);
+    render(<CampamentoFormView id="cam-1" />);
+    await screen.findByDisplayValue('Campamento de verano');
+    expect(screen.queryByLabelText(/Costo por Persona/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Aporte de Educadores/)).not.toBeInTheDocument();
+    const costos = screen.getByRole('region', { name: 'Costos' });
+    expect(within(costos).getByText('Costo por Persona')).toBeInTheDocument();
+    expect(within(costos).getByText('Aporte de Educadores')).toBeInTheDocument();
+    expect(
+      within(costos).getAllByText(
+        'Para cambiar el precio usá «Cambiar precio» en el detalle del campamento',
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(within(costos).getByLabelText(/Cantidad de Cuotas/)).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(api.updateCampamento).toHaveBeenCalled());
+    const dto = api.updateCampamento.mock.calls[0]?.[1];
+    expect(dto).not.toHaveProperty('costoPorPersona');
+    expect(dto).not.toHaveProperty('costoEducadores');
+  });
 });
 
 async function openActionsFor(nombre: string) {

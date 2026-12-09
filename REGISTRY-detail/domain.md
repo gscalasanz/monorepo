@@ -16,7 +16,7 @@ contra `packages/shared/test/fixtures/wire-values.snapshot.json` por
 | `caja.ts` | `CajaType` (`grupo`, `rama_*` ×4, `personal`, `fondo_solidario`) |
 | `movimiento.ts` | `TipoMovimiento` · `ConceptoMovimiento` · `MedioPago` · `EstadoPago` · `CategoriaMovimiento` · `FiltroMovimientosCampamento` · `VENTA_DERIVED_CONCEPTOS` |
 | `inscripcion.ts` | `EstadoInscripcion` · `TipoInscripcion` · `TipoDeuda` |
-| `campamento.ts` | `EstadoPagoCampamento` |
+| `campamento.ts` | `EstadoPagoCampamento` · `AplicarPrecioCampamento` (`solo_nuevos`, `todos`: a quiénes alcanza un cambio de precio) |
 | `evento.ts` | `TipoEvento` · `DestinoGanancia` · `ModalidadVenta` · `EstadoCobroVenta` |
 | `reporte.ts` | `REPORTE_VARIANTE`/`ReporteVariante` · `REPORTE_SEVERIDAD`/`ReporteSeveridad` · `RAMA_EDUCADORES` · `DEUDA_RAMA_FILTERS`/`DeudaRamaFilter` · `TipoDeudaFilter` |
 
@@ -24,7 +24,7 @@ Adaptadores (no definen nada, solo re-exportan):
 - api: `apps/api/src/common/enums/index.ts` (mismos nombres).
 - web: `apps/web/src/shared/domain/<dominio>/enums.ts` con los nombres históricos de web
   (`RAMA`, `CAJA_TYPE`, `CONCEPTO_MOVIMIENTO`…; `FILTRO_MOVIMIENTOS` = `FiltroMovimientosCampamento`)
-  + los `*_LABELS` (copy, solo web).
+  + los `*_LABELS` (copy, solo web; p. ej. `APLICAR_PRECIO_LABELS` para `AplicarPrecioCampamento`).
 
 ## `@scout/shared/time`
 

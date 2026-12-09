@@ -37,6 +37,7 @@ import {
   EMPTY_CAMPAMENTO_DRAFT,
   campamentoFormSchema,
   toCampamentoDto,
+  toUpdateCampamentoDto,
 } from '@/features/campamentos/helpers/campamento-form';
 import {
   isPagoGestionable,
@@ -175,6 +176,20 @@ describe('form de campamento', () => {
     expect(
       toCampamentoDto({ ...parsed, descripcion: 'Sierra' }).descripcion,
     ).toBe('Sierra');
+  });
+
+  it('DTO de edición: nunca incluye los costos', () => {
+    const parsed = campamentoFormSchema.parse({ ...valid, descripcion: 'Sierra' });
+    const dto = toUpdateCampamentoDto(parsed);
+    expect(dto).toEqual({
+      nombre: 'Verano',
+      fechaInicio: '2026-01-15',
+      fechaFin: '2026-01-15',
+      cuotasBase: 1,
+      descripcion: 'Sierra',
+    });
+    expect(dto).not.toHaveProperty('costoPorPersona');
+    expect(dto).not.toHaveProperty('costoEducadores');
   });
 });
 

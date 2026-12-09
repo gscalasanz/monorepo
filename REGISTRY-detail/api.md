@@ -12,6 +12,7 @@ Dos lados: **backend** (`apps/api/src/common` + auth) y **cliente HTTP de web**
 | `BaseEntity` | `entities/base.entity.ts` | `id` UUID, `createdAt`/`updatedAt` `timestamptz`, `deletedAt` (soft delete). Toda entidad la extiende. | 12 entidades |
 | `DeletionValidatorService` · `DeletionCheckResult` | `services/deletion-validator.service.ts` (+ `deletion-validator.messages.ts`) | `canDeletePersona/Inscripcion/Campamento/Caja/Evento/Movimiento`, `canRemoveParticipanteCampamento` → `{ canDelete, reason?, movementCount? }`. Regla: lo que tiene movimientos no se borra (libro contable); excepción: movimientos derivados de ventas de un evento. | personas, cajas, movimientos, inscripciones, campamentos, eventos |
 | `escapeLikePattern(input)` | `utils/sql-like.utils.ts` | Escapa `% _ \` para `LIKE`/`ILIKE`. Usarlo en todo filtro por nombre. | eventos, entregas |
+| `roundCents(value)` | `utils/money.util.ts` | Redondea a centavos (2 decimales). Todo resultado monetario pasa por acá. | campamentos (aporte neto, cambio de precio) |
 | `dateOnlyTransformer` | `utils/date-only.transformer.ts` | `ValueTransformer` de columnas `date`: guarda el día calendario UTC (no depende de la zona del proceso). | `Evento`, `Campamento` |
 | `esMayorDeEdad(tipo, rama)` | `utils/papeles.util.ts` | Educador o Rovers → exento de documentación personal. | reportes, personas-dashboard |
 | `APP_TIMEZONE` | `constants/app.constants.ts` | Alias de `BSAS_TIME_ZONE` (`@scout/shared/time`). | reportes, eventos/reporte |
@@ -33,6 +34,17 @@ campamento_excedente` (la pata INGRESO del excedente, en la caja personal, no cu
 | `aporteNeto(movs)` · `aporteNetoPorPersona(movs)` | Suma con signo (lista ya acotada) / por `responsableId`, con `roundCents`. | campamentos, cambio de precio, reportes, personas-dashboard |
 | `APORTE_NETO_CAMPAMENTO_SQL(alias)` · `CONCEPTOS_APORTE_CAMPAMENTO(_SQL)` | Misma regla en SQL agregado + lista de conceptos para `concepto IN (...)`. | campamentos (`getTotalDeudaCampamentos`), cajas (`deuda_camp`), reportes |
 | `totalesCampamento(movs)` | KPIs `totalRecaudado` (ingresos sin excedente − egresos excedente) / `totalGastado` / `totalPendienteReembolso`. | campamentos (detalle y resumen) |
+
+## Backend: cambio de precio de campamento
+
+`apps/api/src/modules/campamentos/services/cambio-precio-campamento.service.ts` — **única vía**
+para cambiar `costoPorPersona`/`costoEducadores` (`PATCH /campamentos/:id` los rechaza con 400).
+
+| Símbolo | Para qué | Consumidores |
+| --- | --- | --- |
+| `CambioPrecioCampamentoService.preview(id, dto)` | `POST /campamentos/:id/cambio-precio/preview`: calcula devoluciones al fondo solidario y excedentes a cuenta personal sin escribir nada. | `CampamentosController` |
+| `CambioPrecioCampamentoService.aplicar(id, dto)` | `POST /campamentos/:id/cambio-precio`: aplica precio nuevo (`aplicarA`: `solo_nuevos` / `todos`) y los movimientos de ajuste en **una** transacción; agrupación con excedente → 400. | `CampamentosController` |
+| `CajasService.getOrCreateCajaPersonalConManager(manager, { propietarioId, nombrePropietario? })` | Caja personal dentro de una transacción abierta (si falla, la caja creada se revierte con el resto). | cambio de precio |
 
 ## Backend: auth
 

@@ -3,7 +3,6 @@ import {
   IsNumber,
   IsDate,
   IsOptional,
-  IsPositive,
   MinLength,
   MaxLength,
   Min,
@@ -34,22 +33,6 @@ export class UpdateCampamentoDto {
   @Type(() => Date)
   @IsOptional()
   fechaFin?: Date;
-
-  @ApiPropertyOptional({ example: 30000.0, minimum: 0.01 })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @IsPositive()
-  @IsOptional()
-  costoPorPersona?: number;
-
-  @ApiPropertyOptional({
-    example: 10000,
-    minimum: 0,
-    description: 'Aporte esperado de educadores. 0 = quedan exentos.',
-  })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @IsOptional()
-  costoEducadores?: number;
 
   @ApiPropertyOptional({ example: 4, minimum: 1 })
   @IsNumber()

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import type { Campamento, CreateCampamentoDto } from '@/shared/domain';
+import type { Campamento, CreateCampamentoDto, UpdateCampamentoDto } from '@/shared/domain';
 import { FORM_COPY as C } from '@/features/campamentos/constants/copy';
 import { dateRange, decimalPlaces, refineWith, safeText } from '@/shared/validators';
 
@@ -97,7 +97,7 @@ export function draftFromCampamento(campamento: Campamento): CampamentoDraft {
   };
 }
 
-/** Body de POST/PATCH (descripción vacía → se omite). */
+/** Body de POST (descripción vacía → se omite). */
 export function toCampamentoDto(values: CampamentoValues): CreateCampamentoDto {
   return {
     nombre: values.nombre.trim(),
@@ -105,6 +105,17 @@ export function toCampamentoDto(values: CampamentoValues): CreateCampamentoDto {
     fechaFin: values.fechaFin,
     costoPorPersona: values.costoPorPersona,
     costoEducadores: values.costoEducadores,
+    cuotasBase: values.cuotasBase,
+    ...(values.descripcion && { descripcion: values.descripcion }),
+  };
+}
+
+/** Body de PATCH: nunca manda costos (el precio va por «Cambiar precio»). */
+export function toUpdateCampamentoDto(values: CampamentoValues): UpdateCampamentoDto {
+  return {
+    nombre: values.nombre.trim(),
+    fechaInicio: values.fechaInicio,
+    fechaFin: values.fechaFin,
     cuotasBase: values.cuotasBase,
     ...(values.descripcion && { descripcion: values.descripcion }),
   };
