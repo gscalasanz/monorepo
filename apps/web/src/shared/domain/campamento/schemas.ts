@@ -1,7 +1,10 @@
 /** Respuestas de `/campamentos` (`campamentos.service.ts`, `dtos/campamento-detalle.dto.ts`). */
 import { z } from 'zod';
 
-import { ESTADO_PAGO_CAMPAMENTO } from '@/shared/domain/campamento/enums';
+import {
+  APLICAR_PRECIO_CAMPAMENTO,
+  ESTADO_PAGO_CAMPAMENTO,
+} from '@/shared/domain/campamento/enums';
 import {
   baseEntityShape,
   decimalSchema,
@@ -135,3 +138,32 @@ export const campamentoDetalleSchema = z.object({
 });
 
 export type CampamentoDetalle = z.infer<typeof campamentoDetalleSchema>;
+
+const ajustePrecioParticipanteSchema = z.object({
+  personaId: z.string(),
+  nombre: z.string(),
+  montoAsignadoAnterior: z.number(),
+  montoAsignadoNuevo: z.number(),
+  montoBonificadoAnterior: z.number(),
+  montoBonificadoNuevo: z.number(),
+  /** Bonificación que vuelve al fondo solidario. */
+  devueltoAlFondo: z.number(),
+  /** Excedente que va a la cuenta personal. */
+  acreditadoACuenta: z.number(),
+});
+
+/** `POST /campamentos/:id/cambio-precio[/preview]` (`aplicado` = false en la vista previa). */
+export const cambioPrecioResultadoSchema = z.object({
+  aplicado: z.boolean(),
+  aplicarA: z.nativeEnum(APLICAR_PRECIO_CAMPAMENTO),
+  costoPorPersona: z.number(),
+  costoEducadores: z.number(),
+  ajustes: z.array(ajustePrecioParticipanteSchema),
+  totales: z.object({
+    devueltoAlFondo: z.number(),
+    acreditadoACuentas: z.number(),
+    participantesAfectados: z.number(),
+  }),
+});
+
+export type CambioPrecioResultado = z.infer<typeof cambioPrecioResultadoSchema>;

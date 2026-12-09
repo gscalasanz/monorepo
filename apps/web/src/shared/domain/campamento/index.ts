@@ -7,6 +7,7 @@ export {
   type EstadoPagoCampamento,
 } from './enums';
 export {
+  cambioPrecioResultadoSchema,
   campamentoDetalleSchema,
   campamentoKpisSchema,
   campamentoParticipanteSchema,
@@ -15,6 +16,7 @@ export {
   estadoPagoCampamentoSchema,
   movimientoCampamentoSchema,
   participantePagoSchema,
+  type CambioPrecioResultado,
   type Campamento,
   type CampamentoDetalle,
   type CampamentoKpis,
@@ -34,6 +36,7 @@ export {
 } from './results';
 export type {
   AddParticipanteDto,
+  CambiarPrecioCampamentoDto,
   CreateCampamentoDto,
   RegistrarGastoCampamentoDto,
   RegistrarPagoCampamentoDto,

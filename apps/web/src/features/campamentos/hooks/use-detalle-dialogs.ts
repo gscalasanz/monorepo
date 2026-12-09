@@ -3,11 +3,17 @@
 import { useMemo, useState } from 'react';
 
 import type { GastoFormValues } from '@/shared/components/finanzas';
-import type { ParticipantePago, Persona } from '@/shared/domain';
+import type {
+  CambiarPrecioCampamentoDto,
+  ParticipantePago,
+  Persona,
+} from '@/shared/domain';
 import { fetchPersonasActivas, fetchSaldoPersonal } from '@/shared/queries';
 import type { InscripcionPlan } from '@/features/campamentos/helpers/agregar-participante';
+import { previewCambioPrecio } from '@/features/campamentos/services/campamentos-api';
 import {
   submitAgregar,
+  submitCambioPrecio,
   submitBonificar,
   submitGasto,
   submitPago,
@@ -17,6 +23,7 @@ import {
 
 export type DetalleDialog =
   | { readonly kind: 'agregar' }
+  | { readonly kind: 'cambio-precio' }
   | { readonly kind: 'gasto'; readonly personas: readonly Persona[] }
   | {
       readonly kind: 'pago';
@@ -40,6 +47,11 @@ export function useDetalleDialogs(
     return {
       close: () => setDialog(null),
       openAgregar: () => setDialog({ kind: 'agregar' }),
+      openCambioPrecio: () => setDialog({ kind: 'cambio-precio' }),
+      previewCambioPrecio: (dto: CambiarPrecioCampamentoDto) =>
+        previewCambioPrecio(campamentoId, dto),
+      submitCambioPrecio: (dto: CambiarPrecioCampamentoDto) =>
+        submitCambioPrecio(ctx, dto),
       openBonificar: (participante: ParticipantePago) =>
         setDialog({ kind: 'bonificar', participante }),
       openPago: (participante: ParticipantePago): Promise<void> =>

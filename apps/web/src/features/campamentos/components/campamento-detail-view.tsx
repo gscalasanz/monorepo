@@ -49,6 +49,7 @@ function DetailContent({
       <CampamentoDetailHeader
         campamento={detalle.campamento}
         onAgregar={dialogs.openAgregar}
+        onCambiarPrecio={dialogs.openCambioPrecio}
         onDelete={() => void actions.deleteCampamento()}
       />
       <CampamentoKpis detalle={detalle} />

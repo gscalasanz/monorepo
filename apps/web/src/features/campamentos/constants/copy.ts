@@ -114,6 +114,7 @@ export const DETAIL_COPY = {
   TAB_PARTICIPANTES: 'Participantes',
   TAB_MOVIMIENTOS: 'Movimientos',
   AGREGAR: 'Agregar participante',
+  CAMBIAR_PRECIO: 'Cambiar precio',
   MAS_ACCIONES: 'Más acciones del campamento',
   EDITAR: 'Editar campamento',
   ELIMINAR: 'Eliminar campamento',
@@ -246,4 +247,33 @@ export const BONIFICAR_COPY = {
     `Bonificar el saldo pendiente (${formatMoney(max)})`,
   SUBMIT: 'Confirmar',
   LOADING_FONDO: 'Cargando fondo solidario...',
+} as const;
+
+export const CAMBIO_PRECIO_COPY = {
+  TITLE: 'Cambiar precio',
+  COSTO_PERSONA: 'Precio por participante',
+  COSTO_EDUCADORES: 'Precio para educadores',
+  HELPER_EDUCADORES: '$ 0 = los educadores quedan exentos.',
+  APLICAR_A: 'Aplicar a',
+  APLICAR_SOLO_NUEVOS_HINT:
+    'Los participantes actuales conservan su monto asignado.',
+  APLICAR_TODOS_HINT:
+    'Se recalcula el monto asignado de los participantes y se ajustan sus bonificaciones y aportes.',
+  COSTO_PERSONA_INVALIDO: 'Ingresá un precio mayor a $ 0 (hasta 2 decimales)',
+  COSTO_EDUCADORES_INVALIDO: 'Ingresá un monto de $ 0 o más (hasta 2 decimales)',
+  SIN_PRECIO: 'Indicá al menos un precio nuevo',
+  VER_CAMBIOS: 'Ver cambios',
+  CONFIRMAR: 'Confirmar',
+  PREVIEW_TITLE: 'Cambios previstos',
+  PRECIOS_RESULTANTES: 'Precios resultantes',
+  SOLO_NUEVOS: 'Los participantes actuales conservan su monto asignado.',
+  SIN_AFECTADOS: 'Ningún participante cambia su monto asignado.',
+  ASIGNADO: 'Asignado',
+  AL_FONDO: 'Vuelve al fondo',
+  A_CUENTA: 'A cuenta personal',
+  TOTAL_FONDO: 'Vuelve al Fondo Solidario',
+  TOTAL_CUENTAS: 'Se acredita a cuentas personales',
+  TOTAL_AFECTADOS: 'Participantes afectados',
+  ACTUALIZADO: 'Precio actualizado',
+  listLabel: 'Ajustes por participante',
 } as const;

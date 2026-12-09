@@ -75,6 +75,10 @@ export const API_ENDPOINTS = {
     `campamentos/${pathSegment(id)}/pagos/${pathSegment(personaOrMovimientoId)}`,
   campamentoGastos: (id: string): string =>
     `campamentos/${pathSegment(id)}/gastos`,
+  campamentoCambioPrecio: (id: string): string =>
+    `campamentos/${pathSegment(id)}/cambio-precio`,
+  campamentoCambioPrecioPreview: (id: string): string =>
+    `campamentos/${pathSegment(id)}/cambio-precio/preview`,
 
   EVENTOS: 'eventos',
   evento: (id: string): string => `eventos/${pathSegment(id)}`,

@@ -31,6 +31,8 @@ const api = {
   deleteCampamento: vi.fn(),
   updateAutorizacion: vi.fn(),
   quitarBonificacion: vi.fn(),
+  previewCambioPrecio: vi.fn(),
+  aplicarCambioPrecio: vi.fn(),
 };
 vi.mock('@/features/campamentos/services/campamentos-api', () => ({
   fetchCampamentos: (...a: unknown[]) => api.fetchCampamentos(...a),
@@ -41,6 +43,8 @@ vi.mock('@/features/campamentos/services/campamentos-api', () => ({
   deleteCampamento: (...a: unknown[]) => api.deleteCampamento(...a),
   updateAutorizacion: (...a: unknown[]) => api.updateAutorizacion(...a),
   quitarBonificacion: (...a: unknown[]) => api.quitarBonificacion(...a),
+  previewCambioPrecio: (...a: unknown[]) => api.previewCambioPrecio(...a),
+  aplicarCambioPrecio: (...a: unknown[]) => api.aplicarCambioPrecio(...a),
   removeParticipante: vi.fn(),
   eliminarPago: vi.fn(),
   marcarReembolsoPagado: vi.fn(),
@@ -587,5 +591,106 @@ describe('PagoDialog', () => {
         dto: { montoPagado: 30000, medioPago: 'efectivo' },
       }),
     );
+  });
+});
+
+describe('CambiarPrecioDialog', () => {
+  const PREVIEW = {
+    aplicado: false,
+    aplicarA: 'todos',
+    costoPorPersona: 30000,
+    costoEducadores: 0,
+    ajustes: [
+      {
+        personaId: 'per-1',
+        nombre: 'Juan',
+        montoAsignadoAnterior: 45000,
+        montoAsignadoNuevo: 30000,
+        montoBonificadoAnterior: 10000,
+        montoBonificadoNuevo: 0,
+        devueltoAlFondo: 10000,
+        acreditadoACuenta: 5000,
+      },
+    ],
+    totales: { devueltoAlFondo: 10000, acreditadoACuentas: 5000, participantesAfectados: 1 },
+  };
+  const DTO = { costoPorPersona: 30000, aplicarA: 'todos' };
+
+  async function openAndPreview() {
+    api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
+    render(<CampamentoDetailView id="cam-1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar precio' }));
+    const dialog = await screen.findByRole('dialog');
+    const price = within(dialog).getByLabelText(/Precio por participante/);
+    await userEvent.clear(price);
+    await userEvent.type(price, '30000');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
+    return dialog;
+  }
+
+  it('preview muestra los ajustes y confirmar aplica el mismo DTO', async () => {
+    api.previewCambioPrecio.mockResolvedValue(PREVIEW);
+    api.aplicarCambioPrecio.mockResolvedValue({ ...PREVIEW, aplicado: true });
+    const dialog = await openAndPreview();
+    expect(api.previewCambioPrecio).toHaveBeenCalledWith('cam-1', DTO);
+    const list = await within(dialog).findByRole('list', { name: 'Ajustes por participante' });
+    expect(within(list).getByText('Juan')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(api.aplicarCambioPrecio).toHaveBeenCalledWith('cam-1', DTO));
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Precio actualizado'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.fetchCampamentoDetalle).toHaveBeenCalledTimes(2);
+  });
+
+  it('editar un campo tras la vista previa vuelve al paso 1', async () => {
+    api.previewCambioPrecio.mockResolvedValue(PREVIEW);
+    const dialog = await openAndPreview();
+    await within(dialog).findByRole('list', { name: 'Ajustes por participante' });
+    await userEvent.type(within(dialog).getByLabelText(/Precio por participante/), '1');
+    expect(within(dialog).queryByRole('list', { name: 'Ajustes por participante' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Ver cambios' })).toBeInTheDocument();
+  });
+
+  it('muestra inline el error del preview y no avanza', async () => {
+    api.previewCambioPrecio.mockRejectedValue(new Error('Falta el movimiento de la bonificación'));
+    const dialog = await openAndPreview();
+    expect(await within(dialog).findByText('Falta el movimiento de la bonificación')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+
+  it('muestra inline el error al confirmar y deja el diálogo abierto', async () => {
+    api.previewCambioPrecio.mockResolvedValue(PREVIEW);
+    api.aplicarCambioPrecio.mockRejectedValue(new Error('Excedente no soportado'));
+    const dialog = await openAndPreview();
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Confirmar' }));
+    expect(await within(dialog).findByText('Excedente no soportado')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('con solo_nuevos aclara que los actuales conservan su monto', async () => {
+    api.previewCambioPrecio.mockResolvedValue({ ...PREVIEW, aplicarA: 'solo_nuevos', ajustes: [] });
+    api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
+    render(<CampamentoDetailView id="cam-1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar precio' }));
+    const dialog = await screen.findByRole('dialog');
+    const price = within(dialog).getByLabelText(/Precio por participante/);
+    await userEvent.clear(price);
+    await userEvent.type(price, '30000');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Solo participantes nuevos/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
+    expect(api.previewCambioPrecio).toHaveBeenCalledWith('cam-1', { costoPorPersona: 30000, aplicarA: 'solo_nuevos' });
+    expect(
+      (await within(dialog).findAllByText('Los participantes actuales conservan su monto asignado.')).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('sin ningún precio nuevo no llama al preview', async () => {
+    api.fetchCampamentoDetalle.mockResolvedValue(DETALLE);
+    render(<CampamentoDetailView id="cam-1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar precio' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ver cambios' }));
+    expect(await within(dialog).findByText('Indicá al menos un precio nuevo')).toBeInTheDocument();
+    expect(api.previewCambioPrecio).not.toHaveBeenCalled();
   });
 });

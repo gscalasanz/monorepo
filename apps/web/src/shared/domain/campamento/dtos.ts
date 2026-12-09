@@ -1,4 +1,5 @@
 /** Bodies de `/campamentos`. Fechas calendario como `YYYY-MM-DD`. */
+import type { AplicarPrecioCampamento } from '@/shared/domain/campamento/enums';
 import type { EstadoPago, MedioPago } from '@/shared/domain/movimiento';
 
 /** `POST /campamentos` */
@@ -46,4 +47,11 @@ export interface RegistrarGastoCampamentoDto {
   readonly estadoPago: EstadoPago;
   readonly fecha: string;
   readonly personaAReembolsarId?: string;
+}
+
+/** `POST /campamentos/:id/cambio-precio[/preview]` (al menos un precio). */
+export interface CambiarPrecioCampamentoDto {
+  readonly costoPorPersona?: number;
+  readonly costoEducadores?: number;
+  readonly aplicarA: AplicarPrecioCampamento;
 }

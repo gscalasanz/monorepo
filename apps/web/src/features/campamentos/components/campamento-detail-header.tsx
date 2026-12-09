@@ -1,6 +1,6 @@
 'use client';
 
-import { Pencil, Trash2, UserPlus } from 'lucide-react';
+import { Pencil, Tag, Trash2, UserPlus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -22,6 +22,7 @@ type Campamento = CampamentoDetalle['campamento'];
 export interface CampamentoDetailHeaderProps {
   readonly campamento: Campamento;
   readonly onAgregar: () => void;
+  readonly onCambiarPrecio: () => void;
   readonly onDelete: () => void;
 }
 
@@ -48,11 +49,20 @@ function HeaderMeta({ campamento }: { readonly campamento: Campamento }) {
 function HeaderActions({
   campamento,
   onAgregar,
+  onCambiarPrecio,
   onDelete,
 }: CampamentoDetailHeaderProps) {
   const router = useRouter();
   return (
     <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<Tag aria-hidden />}
+        onClick={onCambiarPrecio}
+      >
+        {C.CAMBIAR_PRECIO}
+      </Button>
       <Button size="sm" icon={<UserPlus aria-hidden />} onClick={onAgregar}>
         {C.AGREGAR}
       </Button>

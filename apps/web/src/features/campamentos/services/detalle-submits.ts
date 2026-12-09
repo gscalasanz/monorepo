@@ -4,9 +4,13 @@
  */
 import { extractErrorMessage } from '@/shared/api';
 import { toGastoDto, type GastoFormValues } from '@/shared/components/finanzas';
-import type { RegistrarPagoCampamentoDto } from '@/shared/domain';
+import type {
+  CambiarPrecioCampamentoDto,
+  RegistrarPagoCampamentoDto,
+} from '@/shared/domain';
 import { notify } from '@/shared/notifications';
 import {
+  CAMBIO_PRECIO_COPY,
   MOVIMIENTOS_COPY,
   PARTICIPANTES_COPY as C,
 } from '@/features/campamentos/constants/copy';
@@ -14,6 +18,7 @@ import type { InscripcionPlan } from '@/features/campamentos/helpers/agregar-par
 import { bonificarAction } from '@/features/campamentos/helpers/bonificar';
 import {
   addParticipante,
+  aplicarCambioPrecio,
   bonificarParticipante,
   quitarBonificacion,
   registrarGasto,
@@ -35,6 +40,14 @@ export interface BonificarSubmit {
   readonly personaId: string;
   /** Total deseado (0 = quitar). */
   readonly monto: number;
+}
+
+export async function submitCambioPrecio(
+  ctx: SubmitContext,
+  dto: CambiarPrecioCampamentoDto,
+): Promise<void> {
+  await aplicarCambioPrecio(ctx.campamentoId, dto);
+  await done(ctx, CAMBIO_PRECIO_COPY.ACTUALIZADO);
 }
 
 async function done(ctx: SubmitContext, message: string): Promise<void> {

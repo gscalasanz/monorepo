@@ -24,6 +24,10 @@ import {
   bonificarState,
 } from '@/features/campamentos/helpers/bonificar';
 import {
+  cambioPrecioErrors,
+  toCambioPrecioDto,
+} from '@/features/campamentos/helpers/cambio-precio';
+import {
   campStats,
   campStatus,
   cardBadge,
@@ -492,5 +496,48 @@ describe('detalle: pestaña desde la URL', () => {
     expect(resolveCampTab('movimientos')).toBe('movimientos');
     expect(resolveCampTab(null)).toBe('participantes');
     expect(resolveCampTab('otra')).toBe('participantes');
+  });
+});
+
+describe('cambio de precio', () => {
+  const ACTUAL = { costoPorPersona: 45000, costoEducadores: 0 };
+  const draft = (over: Partial<Parameters<typeof toCambioPrecioDto>[0]>) => ({
+    costoPorPersona: 45000,
+    costoEducadores: 0,
+    aplicarA: 'todos' as const,
+    ...over,
+  });
+
+  it('toCambioPrecioDto omite el precio vacío', () => {
+    expect(
+      toCambioPrecioDto(draft({ costoPorPersona: 50000, costoEducadores: null }), ACTUAL),
+    ).toEqual({ costoPorPersona: 50000, aplicarA: 'todos' });
+  });
+
+  it('toCambioPrecioDto omite el precio sin cambios', () => {
+    expect(
+      toCambioPrecioDto(draft({ costoPorPersona: 50000, aplicarA: 'solo_nuevos' }), ACTUAL),
+    ).toEqual({ costoPorPersona: 50000, aplicarA: 'solo_nuevos' });
+    expect(toCambioPrecioDto(draft({ costoEducadores: 3000 }), ACTUAL)).toEqual({
+      costoEducadores: 3000,
+      aplicarA: 'todos',
+    });
+  });
+
+  it('rechaza que no haya ningún precio nuevo (vacíos o sin cambios)', () => {
+    expect(cambioPrecioErrors(draft({}), ACTUAL).form).toBe('Indicá al menos un precio nuevo');
+    expect(
+      cambioPrecioErrors(draft({ costoPorPersona: null, costoEducadores: null }), ACTUAL).form,
+    ).toBe('Indicá al menos un precio nuevo');
+  });
+
+  it('valida cada precio por campo', () => {
+    const errors = cambioPrecioErrors(
+      draft({ costoPorPersona: 0, costoEducadores: -1 }),
+      ACTUAL,
+    );
+    expect(errors.costoPorPersona).toBeDefined();
+    expect(errors.costoEducadores).toBeDefined();
+    expect(cambioPrecioErrors(draft({ costoPorPersona: 50000 }), ACTUAL)).toEqual({});
   });
 });

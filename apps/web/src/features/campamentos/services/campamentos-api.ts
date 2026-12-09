@@ -6,12 +6,15 @@
 import { API_ENDPOINTS, apiClient } from '@/shared/api';
 import {
   ESTADO_PAGO,
+  cambioPrecioResultadoSchema,
   campamentoDetalleSchema,
   campamentoSchema,
   campamentosSchema,
   eliminarPagoCampamentoResultSchema,
   resultadoPagoCampamentoSchema,
   type AddParticipanteDto,
+  type CambiarPrecioCampamentoDto,
+  type CambioPrecioResultado,
   type Campamento,
   type CampamentoDetalle,
   type CreateCampamentoDto,
@@ -148,6 +151,30 @@ export function registrarGasto(
 export function marcarReembolsoPagado(movimientoId: string): Promise<void> {
   return apiClient.patch(API_ENDPOINTS.movimiento(movimientoId), {
     body: { estadoPago: ESTADO_PAGO.PAGADO },
+    skipGlobalError: true,
+  });
+}
+
+/** Vista previa del cambio de precio: no persiste nada. */
+export function previewCambioPrecio(
+  id: string,
+  dto: CambiarPrecioCampamentoDto,
+): Promise<CambioPrecioResultado> {
+  return apiClient.post(API_ENDPOINTS.campamentoCambioPrecioPreview(id), {
+    body: dto,
+    schema: cambioPrecioResultadoSchema,
+    skipGlobalError: true,
+  });
+}
+
+/** Aplica el cambio de precio (y los ajustes a los participantes). */
+export function aplicarCambioPrecio(
+  id: string,
+  dto: CambiarPrecioCampamentoDto,
+): Promise<CambioPrecioResultado> {
+  return apiClient.post(API_ENDPOINTS.campamentoCambioPrecio(id), {
+    body: dto,
+    schema: cambioPrecioResultadoSchema,
     skipGlobalError: true,
   });
 }
