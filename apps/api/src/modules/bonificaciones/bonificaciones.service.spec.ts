@@ -19,7 +19,7 @@ describe('BonificacionesService', () => {
   let movimientosService: jest.Mocked<
     Pick<
       MovimientosService,
-      'calcularSaldo' | 'createWithManager' | 'softRemoveWithManager'
+      'calcularSaldo' | 'createWithManager' | 'revertirConManager'
     >
   >;
 
@@ -67,7 +67,7 @@ describe('BonificacionesService', () => {
           (manager: EntityManager, dto: Record<string, unknown>) =>
             Promise.resolve(manager.create('Movimiento', dto as never)),
         ),
-      softRemoveWithManager: jest.fn().mockResolvedValue(undefined),
+      revertirConManager: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -230,7 +230,7 @@ describe('BonificacionesService', () => {
   });
 
   describe('revertirConManager', () => {
-    it('usa softRemoveWithManager para borrar el egreso y su relacionado', async () => {
+    it('revierte el egreso y su relacionado juntos, con guarda de saldo', async () => {
       (mockManager.findOne as jest.Mock).mockResolvedValue({
         id: 'egreso-id',
         concepto: ConceptoMovimiento.BONIFICACION_OTORGADA,
@@ -239,13 +239,10 @@ describe('BonificacionesService', () => {
 
       await service.revertirConManager(mockManager, 'egreso-id');
 
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         mockManager,
-        'egreso-id',
-      );
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
-        mockManager,
-        'ingreso-id',
+        ['egreso-id', 'ingreso-id'],
       );
     });
 
@@ -258,10 +255,10 @@ describe('BonificacionesService', () => {
 
       await service.revertirConManager(mockManager, 'egreso-id');
 
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledTimes(1);
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         mockManager,
-        'egreso-id',
+        ['egreso-id', null],
       );
     });
 

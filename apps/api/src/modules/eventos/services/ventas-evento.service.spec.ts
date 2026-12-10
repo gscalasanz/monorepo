@@ -117,7 +117,7 @@ describe('VentasEventoService', () => {
     };
 
     const mockMovimientosService = {
-      softRemoveWithManager: jest.fn().mockResolvedValue(undefined),
+      revertirConManager: jest.fn().mockResolvedValue([]),
     };
 
     const mockDataSource = {
@@ -202,7 +202,7 @@ describe('VentasEventoService', () => {
 
       expect(fakeManager.softRemove).toHaveBeenCalledTimes(1);
       expect(fakeManager.softRemove).toHaveBeenCalledWith(ventaSinMovimiento);
-      expect(movimientosService.softRemoveWithManager).not.toHaveBeenCalled();
+      expect(movimientosService.revertirConManager).not.toHaveBeenCalled();
       expect(result).toEqual({
         ventaId,
         movimientoIdEliminado: null,
@@ -220,9 +220,9 @@ describe('VentasEventoService', () => {
       const result = await service.deleteVenta(eventoId, ventaId);
 
       expect(fakeManager.softRemove).toHaveBeenCalledWith([ventaConMovimiento]);
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         fakeManager,
-        movimientoId,
+        [movimientoId, null],
       );
       expect(result).toEqual({
         ventaId,
@@ -240,21 +240,34 @@ describe('VentasEventoService', () => {
 
       const result = await service.deleteVenta(eventoId, ventaId);
 
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      // Margen y recupero se revierten JUNTOS: una sola guarda de saldo
+      // mira las dos cajas (cuenta personal y caja grupo) a la vez.
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         fakeManager,
-        movimientoId,
+        [movimientoId, movimientoRecuperoId],
       );
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
-        fakeManager,
-        movimientoRecuperoId,
-      );
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledTimes(2);
       expect(result).toEqual({
         ventaId,
         movimientoIdEliminado: movimientoId,
         movimientoRecuperoIdEliminado: movimientoRecuperoId,
         hermanasEliminadas: 0,
       });
+    });
+
+    it('si la plata ya se usó, propaga el rechazo y no borra las ventas', async () => {
+      eventosService.findOne.mockResolvedValue(eventoAbierto as Evento);
+      ventaProductoRepository.findOne.mockResolvedValue(
+        ventaConRecupero as VentaProducto,
+      );
+      movimientosService.revertirConManager.mockRejectedValueOnce(
+        new BadRequestException('saldo insuficiente'),
+      );
+
+      await expect(service.deleteVenta(eventoId, ventaId)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(fakeManager.softRemove).not.toHaveBeenCalled();
     });
 
     it('venta legacy sin recupero: borra solo el movimiento de margen', async () => {
@@ -265,10 +278,10 @@ describe('VentasEventoService', () => {
 
       await service.deleteVenta(eventoId, ventaId);
 
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledTimes(1);
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         fakeManager,
-        movimientoId,
+        [movimientoId, null],
       );
     });
 
@@ -300,9 +313,9 @@ describe('VentasEventoService', () => {
         sibling1,
         sibling2,
       ]);
-      expect(movimientosService.softRemoveWithManager).toHaveBeenCalledWith(
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
         fakeManager,
-        movimientoId,
+        [movimientoId, null],
       );
       expect(result).toEqual({
         ventaId,

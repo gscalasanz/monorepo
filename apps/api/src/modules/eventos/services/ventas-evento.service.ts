@@ -224,24 +224,16 @@ export class VentasEventoService {
     );
     const allVentas = [venta, ...hermanas];
 
+    // Primero la plata: margen + (en cuentas_personales) el recupero de costo
+    // a la caja grupo, compartidos por todo el lote. Se revierten JUNTOS y con
+    // la guarda de saldo: si esa plata ya se usó (p. ej. para pagar un
+    // campamento) se rechaza antes de tocar ventas o entregas.
+    await this.movimientosService.revertirConManager(manager, [
+      venta.movimientoId,
+      venta.movimientoRecuperoId ?? null,
+    ]);
     await this.cascadeDeleteEntregasInmediatas(manager, allVentas);
     await manager.softRemove(allVentas);
-    await this.movimientosService.softRemoveWithManager(
-      manager,
-      venta.movimientoId,
-    );
-
-    // cuentas_personales: each venta also generated a cost-recovery movimiento
-    // into the caja grupo. It is shared by the whole lote (same id on every
-    // sibling), so removing it once here cleans it up for all of them. Without
-    // this the recupero would survive as an orphan, leaving the caja grupo with
-    // income from a venta that no longer exists. Null for caja_grupo / legacy.
-    if (venta.movimientoRecuperoId) {
-      await this.movimientosService.softRemoveWithManager(
-        manager,
-        venta.movimientoRecuperoId,
-      );
-    }
 
     // Recalculate KPIs implicitly: nothing to do here. The transaction will
     // commit and EventosService.getKpisEvento(evento.id) is recomputed on

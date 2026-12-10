@@ -73,6 +73,7 @@
 | `readItem` · `writeItem` · `removeItem` | domain (web/storage) | `apps/web/src/shared/storage/` (Web Storage SSR-safe) |
 | `registerAuthBridge` · `setActivityListener` · `bearerHeaders` | api (web) | `apps/web/src/shared/api/registry.ts` → [api](./REGISTRY-detail/api.md#cliente) |
 | `roundCents(value)` | api (backend/common) | `apps/api/src/common/utils/money.util.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
+| `revertirConManager` · `assertNoDejaCajasEnNegativo` · `revertirMovimientos` · `efectoEnSaldo` · `SALDO_SUM_EXPRESSION` · `SaldoInsuficienteException` | api (backend/movimientos) | `apps/api/src/modules/movimientos/saldo/` → [api](./REGISTRY-detail/api.md#backend-guarda-de-saldo) |
 | ReUI/shadcn vendorizado (`button`, `select`, `dialog`, `sheet`, `data-grid`…) | ui (vendor) | `apps/web/src/shared/components/reui/` → [ui](./REGISTRY-detail/ui.md#reui--shadcn-vendorizado--sharedcomponentsreui) |
 | `RowActionsMenu` · `RowAction` | ui (datos) | `apps/web/src/shared/components/data/row-actions-menu.tsx` → [ui](./REGISTRY-detail/ui.md#rowactionsmenu--sharedcomponentsdatarow-actions-menutsx) |
 | Fixtures de dominio (`MOVIMIENTO_FIXTURE`, `PROTAGONISTA_FIXTURE`… + `omitKeys`) | testing | `apps/web/src/shared/domain/testing/fixtures.ts` → [testing](./REGISTRY-detail/testing.md) |

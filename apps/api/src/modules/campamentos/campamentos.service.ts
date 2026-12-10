@@ -783,12 +783,11 @@ export class CampamentosService {
       movimientosAEliminar.push(movimientoIngreso.movimientoRelacionadoId);
     }
 
-    // 4. Eliminar movimientos en transacción
-    await this.dataSource.transaction(async (manager) => {
-      for (const id of movimientosAEliminar) {
-        await manager.softDelete(Movimiento, { id });
-      }
-    });
+    // 4. Revertir juntos ingreso (caja grupo) y egreso de saldo personal, con
+    //    guarda de saldo: si la caja grupo ya gastó esa plata, se rechaza.
+    await this.dataSource.transaction((manager) =>
+      this.movimientosService.revertirConManager(manager, movimientosAEliminar),
+    );
 
     return {
       movimientosEliminados: movimientosAEliminar,

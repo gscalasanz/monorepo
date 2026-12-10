@@ -36,7 +36,6 @@ import {
   MedioPago,
 } from '../../common/enums';
 import { DeletionValidatorService } from '../../common/services/deletion-validator.service';
-import { Movimiento } from '../movimientos/entities/movimiento.entity';
 
 /** Conceptos con los que se registra un pago de inscripción. */
 const CONCEPTOS_PAGO_INSCRIPCION: readonly ConceptoMovimiento[] = [
@@ -560,9 +559,11 @@ export class InscripcionesService {
   /**
    * Fija el monto bonificado. Recibe el TOTAL deseado, no un delta: si ya
    * había una bonificación, se revierte y se crea de nuevo en la misma
-   * transacción — la validación de saldo de otorgarConManager corre
-   * después, así que queda automáticamente sobre el neto (ver
-   * BonificacionesService.otorgarConManager).
+   * transacción — la validación de saldo del FONDO (otorgarConManager) corre
+   * después, así que para el fondo queda sobre el neto. La caja grupo, en
+   * cambio, se valida al revertir (guarda de saldo): si tuviera menos plata
+   * que la bonificación previa, el ajuste se rechaza aunque el neto alcance.
+   * Es conservador a propósito: no hay bypass de la guarda.
    */
   async bonificar(
     id: string,
@@ -647,11 +648,9 @@ export class InscripcionesService {
       ? [pago.id, pago.movimientoRelacionadoId]
       : [pago.id];
 
-    await this.dataSource.transaction(async (manager) => {
-      for (const movId of idsAEliminar) {
-        await manager.softDelete(Movimiento, { id: movId });
-      }
-    });
+    await this.dataSource.transaction((manager) =>
+      this.movimientosService.revertirConManager(manager, idsAEliminar),
+    );
 
     return this.toResponseDto(inscripcion);
   }

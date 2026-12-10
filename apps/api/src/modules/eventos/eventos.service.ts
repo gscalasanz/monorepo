@@ -387,8 +387,9 @@ export class EventosService {
     manager: EntityManager,
     evento: Evento,
   ): Promise<void> {
+    // La plata primero: la guarda de saldo rechaza antes de tocar nada más.
+    await this.revertirVentaDerivedMovimientos(manager, evento.id);
     await this.softRemoveEntregasOfEvento(manager, evento.id);
-    await this.softRemoveVentaDerivedMovimientos(manager, evento.id);
     await this.softRemoveAllVentasOfEvento(manager, evento.id);
     await this.softRemoveAllProductosOfEvento(manager, evento.id);
     await manager.softRemove(evento);
@@ -414,7 +415,7 @@ export class EventosService {
     await manager.softRemove(entregas);
   }
 
-  private async softRemoveVentaDerivedMovimientos(
+  private async revertirVentaDerivedMovimientos(
     manager: EntityManager,
     eventoId: string,
   ): Promise<void> {
@@ -427,7 +428,10 @@ export class EventosService {
       .andWhere('m."deletedAt" IS NULL')
       .getMany();
     if (movimientos.length === 0) return;
-    await manager.softRemove(movimientos);
+    await this.movimientosService.revertirConManager(
+      manager,
+      movimientos.map((m) => m.id),
+    );
   }
 
   private async softRemoveAllVentasOfEvento(

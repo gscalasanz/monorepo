@@ -3,6 +3,9 @@
     "solo_nuevos",
     "todos"
   ],
+  "ApiErrorCode": [
+    "saldo_insuficiente"
+  ],
   "CajaType": [
     "grupo",
     "rama_manada",
