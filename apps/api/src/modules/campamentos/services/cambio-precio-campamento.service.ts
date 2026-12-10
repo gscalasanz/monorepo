@@ -105,11 +105,22 @@ export class CambioPrecioCampamentoService {
       const obtenerCajaGrupo = this.memoizar(() =>
         this.cajasService.findCajaGrupo(),
       );
+      // Dos pasadas: primero todas las bonificaciones y montos, después los
+      // excedentes. Así ningún egreso de excedente de la caja grupo reduce su
+      // saldo antes de que se reviertan las bonificaciones (que también le
+      // restan a la caja grupo).
       for (const ajuste of ajustes) {
         await this.aplicarAjuste(manager, {
           ajuste,
           campamento,
           movimientos,
+          registradoPorId,
+        });
+      }
+      for (const ajuste of ajustes) {
+        await this.acreditarExcedenteSiCorresponde(manager, {
+          ajuste,
+          campamento,
           registradoPorId,
           obtenerCajaGrupo,
         });
@@ -270,16 +281,9 @@ export class CambioPrecioCampamentoService {
       campamento: Campamento;
       movimientos: Movimiento[];
       registradoPorId?: string;
-      obtenerCajaGrupo: () => Promise<{ id: string }>;
     },
   ): Promise<void> {
-    const {
-      ajuste,
-      campamento,
-      movimientos,
-      registradoPorId,
-      obtenerCajaGrupo,
-    } = params;
+    const { ajuste, campamento, movimientos, registradoPorId } = params;
     const a = ajuste.dto;
     if (a.montoBonificadoNuevo !== a.montoBonificadoAnterior) {
       const egresoPrevio = this.buscarEgresoPrevio(movimientos, a.personaId);
@@ -303,6 +307,19 @@ export class CambioPrecioCampamentoService {
       montoAsignado: a.montoAsignadoNuevo,
       montoBonificado: a.montoBonificadoNuevo,
     });
+  }
+
+  private async acreditarExcedenteSiCorresponde(
+    manager: EntityManager,
+    params: {
+      ajuste: AjusteConParticipante;
+      campamento: Campamento;
+      registradoPorId?: string;
+      obtenerCajaGrupo: () => Promise<{ id: string }>;
+    },
+  ): Promise<void> {
+    const { ajuste, campamento, registradoPorId, obtenerCajaGrupo } = params;
+    const a = ajuste.dto;
     if (a.acreditadoACuenta > 0) {
       await this.acreditarExcedenteConManager(manager, {
         personaId: a.personaId,

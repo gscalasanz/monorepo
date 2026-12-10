@@ -381,6 +381,26 @@ describe('CambioPrecioCampamentoService', () => {
       expect(movimientosService.createWithManager).not.toHaveBeenCalled();
     });
 
+    it('ajusta todas las bonificaciones antes de crear cualquier excedente', async () => {
+      // p1 (primero en la lista) genera excedente; p2 revierte y re-otorga.
+      armar([
+        { id: 'p1', A: 400, B: 0, T: 400 },
+        { id: 'p2', A: 400, B: 200, T: 200 },
+      ]);
+      await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+
+      const ultimaBonificacion = Math.max(
+        ...bonificaciones.revertirConManager.mock.invocationCallOrder,
+        ...bonificaciones.otorgarConManager.mock.invocationCallOrder,
+      );
+      const primerExcedente = Math.min(
+        ...movimientosService.createWithManager.mock.invocationCallOrder,
+      );
+      expect(bonificaciones.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.createWithManager).toHaveBeenCalledTimes(2);
+      expect(ultimaBonificacion).toBeLessThan(primerExcedente);
+    });
+
     describe('agrupación con excedente', () => {
       const dto = { costoPorPersona: 300, aplicarA: TODOS };
       const partes: PartSpec[] = [
