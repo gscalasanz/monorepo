@@ -45,6 +45,8 @@ para cambiar `costoPorPersona`/`costoEducadores` (`PATCH /campamentos/:id` los r
 | `CambioPrecioCampamentoService.previsualizar(id, dto)` | `POST /campamentos/:id/cambio-precio/preview`: calcula devoluciones al fondo solidario y excedentes a cuenta personal sin escribir nada. | `CampamentosController` |
 | `CambioPrecioCampamentoService.aplicar({ campamentoId, dto, registradoPorId })` | `POST /campamentos/:id/cambio-precio`: aplica precio nuevo (`aplicarA`: `solo_nuevos` / `todos`) y los movimientos de ajuste en **una** transacción; agrupación con excedente → 400. | `CampamentosController` |
 | `CajasService.getOrCreateCajaPersonalConManager(manager, { propietarioId, nombrePropietario? })` | Caja personal dentro de una transacción abierta (si falla, la caja creada se revierte con el resto). | cambio de precio |
+| `CajasService.getOrCreateCajasPersonalesConManager(manager, personas)` | Versión en lote: devuelve `Map<propietarioId, Caja>` con 1 lectura + 1 chequeo de agrupaciones + 1 save (solo las faltantes), sin importar cuántas personas. | cambio de precio |
+| `MovimientosService.createManyWithManager(manager, { movimientos, registradoPorId? })` · `NuevoMovimiento` | Alta en lote dentro de una transacción: valida referencias con 1 query por entidad (mismos NotFound que `createWithManager`) y persiste en **un** INSERT; los ids vienen del llamador para insertar pares ya linkeados (`movimientoRelacionadoId`). | cambio de precio (excedentes) |
 
 ## Backend: auth
 

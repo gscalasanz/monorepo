@@ -6,7 +6,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, In } from 'typeorm';
 import { nowInstant } from '@scout/shared/time';
 import { Caja } from './entities/caja.entity';
 import {
@@ -27,6 +27,22 @@ const CAJAS_ERROR_MESSAGES = {
   AGRUPACION_SIN_CAJA:
     'Una agrupación no puede tener caja personal: su plata va siempre a la caja del grupo',
 } as const;
+
+type PersonaTipoQuery = (
+  sql: string,
+  params: unknown[],
+) => Promise<{ tipo: PersonaType }[]>;
+
+export interface PropietarioCajaPersonal {
+  propietarioId: string;
+  nombrePropietario?: string;
+}
+
+function nombreCajaPersonal(nombrePropietario?: string): string | undefined {
+  return nombrePropietario
+    ? `Cuenta Personal - ${nombrePropietario}`
+    : undefined;
+}
 
 /** Aggregate row (total + count) produced by `row_to_json` in the consolidado query. */
 interface ConsolidadoAggregateRow {
@@ -354,9 +370,59 @@ export class CajasService {
     });
   }
 
+  /**
+   * Versión en lote de getOrCreateCajaPersonalConManager: una lectura para
+   * todas, un chequeo de agrupaciones para las faltantes y un único save con
+   * las que hay que crear. Devuelve la caja de cada propietario.
+   */
+  async getOrCreateCajasPersonalesConManager(
+    manager: EntityManager,
+    personas: readonly PropietarioCajaPersonal[],
+  ): Promise<ReadonlyMap<string, Caja>> {
+    if (personas.length === 0) return new Map();
+    const repository = manager.getRepository(Caja);
+    const existentes = await repository.find({
+      where: {
+        tipo: CajaType.PERSONAL,
+        propietarioId: In(personas.map((p) => p.propietarioId)),
+      },
+    });
+    const conCaja = new Set(existentes.map((c) => c.propietarioId));
+    const faltantes = personas.filter((p) => !conCaja.has(p.propietarioId));
+    const creadas = await this.crearCajasPersonales({
+      repository,
+      query: (sql, params) => manager.query(sql, params),
+      personas: faltantes,
+    });
+    return new Map(
+      [...existentes, ...creadas].map((c) => [c.propietarioId ?? '', c]),
+    );
+  }
+
+  private async crearCajasPersonales(params: {
+    repository: Repository<Caja>;
+    query: PersonaTipoQuery;
+    personas: readonly PropietarioCajaPersonal[];
+  }): Promise<Caja[]> {
+    const { repository, query, personas } = params;
+    if (personas.length === 0) return [];
+    await this.assertPuedenTenerCajaPersonal(
+      query,
+      personas.map((p) => p.propietarioId),
+    );
+    const cajas = repository.create(
+      personas.map((p) => ({
+        tipo: CajaType.PERSONAL,
+        propietarioId: p.propietarioId,
+        nombre: nombreCajaPersonal(p.nombrePropietario),
+      })),
+    );
+    return repository.save(cajas);
+  }
+
   private async resolverCajaPersonal(params: {
     repository: Repository<Caja>;
-    query: (sql: string, params: unknown[]) => Promise<{ tipo: PersonaType }[]>;
+    query: PersonaTipoQuery;
     propietarioId: string;
     nombrePropietario?: string;
   }): Promise<Caja> {
@@ -369,14 +435,12 @@ export class CajasService {
       return existente;
     }
 
-    await this.assertPuedeTenerCajaPersonal(query, propietarioId);
+    await this.assertPuedenTenerCajaPersonal(query, [propietarioId]);
 
     const caja = repository.create({
       tipo: CajaType.PERSONAL,
       propietarioId,
-      nombre: nombrePropietario
-        ? `Cuenta Personal - ${nombrePropietario}`
-        : undefined,
+      nombre: nombreCajaPersonal(nombrePropietario),
     });
     return repository.save(caja);
   }
@@ -386,16 +450,16 @@ export class CajasService {
    * servicio ya depende de CajasService y la inyección cruzada agregaría otro
    * forwardRef sólo para leer una columna.
    */
-  private async assertPuedeTenerCajaPersonal(
-    query: (sql: string, params: unknown[]) => Promise<{ tipo: PersonaType }[]>,
-    propietarioId: string,
+  private async assertPuedenTenerCajaPersonal(
+    query: PersonaTipoQuery,
+    propietarioIds: readonly string[],
   ): Promise<void> {
     const rows = await query(
-      `SELECT "tipo" FROM "personas" WHERE "id" = $1 AND "deletedAt" IS NULL`,
-      [propietarioId],
+      `SELECT "tipo" FROM "personas" WHERE "id" = ANY($1) AND "deletedAt" IS NULL`,
+      [propietarioIds],
     );
 
-    if (rows[0]?.tipo === PersonaType.AGRUPACION) {
+    if (rows.some((r) => r.tipo === PersonaType.AGRUPACION)) {
       throw new BadRequestException(CAJAS_ERROR_MESSAGES.AGRUPACION_SIN_CAJA);
     }
   }

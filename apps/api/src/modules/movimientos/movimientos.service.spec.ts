@@ -1,8 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager, Repository } from 'typeorm';
-import { MovimientosService } from './movimientos.service';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { MovimientosService, NuevoMovimiento } from './movimientos.service';
 import { Movimiento } from './entities/movimiento.entity';
 import { CajasService } from '../cajas/cajas.service';
 import { Caja } from '../cajas/entities/caja.entity';
@@ -259,6 +259,161 @@ describe('MovimientosService', () => {
       ).rejects.toThrow(
         new NotFoundException('Persona con ID persona-uuid no encontrada'),
       );
+    });
+  });
+
+  describe('createManyWithManager - alta en lote dentro de la transacción', () => {
+    const nuevo = (
+      id: string,
+      overrides: Partial<NuevoMovimiento> = {},
+    ): NuevoMovimiento => ({
+      id,
+      cajaId: 'caja-uuid',
+      tipo: TipoMovimiento.INGRESO,
+      monto: 100,
+      concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
+      responsableId: 'persona-uuid',
+      estadoPago: EstadoPago.PAGADO,
+      ...overrides,
+    });
+    const buildManager = (existentes: {
+      cajas: string[];
+      personas: string[];
+    }) => ({
+      find: jest.fn((entity: unknown) => {
+        const ids = entity === Caja ? existentes.cajas : existentes.personas;
+        return Promise.resolve(ids.map((id) => ({ id })));
+      }),
+      findOne: jest.fn(),
+      insert: jest.fn().mockResolvedValue(undefined),
+      save: jest.fn(),
+    });
+
+    it('valida referencias con una query por entidad e inserta todo en un solo INSERT', async () => {
+      const m = buildManager({
+        cajas: ['caja-uuid', 'caja-2'],
+        personas: ['persona-uuid', 'persona-2'],
+      });
+      const movimientos = [
+        nuevo('m1', { movimientoRelacionadoId: 'm2' }),
+        nuevo('m2', {
+          cajaId: 'caja-2',
+          responsableId: 'persona-2',
+          movimientoRelacionadoId: 'm1',
+        }),
+        nuevo('m3'),
+      ];
+
+      await service.createManyWithManager(m as unknown as EntityManager, {
+        movimientos,
+        registradoPorId: 'user-1',
+      });
+
+      expect(m.find).toHaveBeenCalledTimes(2);
+      expect(m.find).toHaveBeenCalledWith(
+        Caja,
+        expect.objectContaining({
+          where: {
+            id: In(['caja-uuid', 'caja-2']),
+          },
+        }),
+      );
+      expect(m.find).toHaveBeenCalledWith(
+        Persona,
+        expect.objectContaining({
+          where: {
+            id: In(['persona-uuid', 'persona-2']),
+          },
+        }),
+      );
+      expect(m.findOne).not.toHaveBeenCalled();
+      expect(m.save).not.toHaveBeenCalled();
+      expect(m.insert).toHaveBeenCalledTimes(1);
+      const [entity, rows] = m.insert.mock.calls[0] as [
+        unknown,
+        Array<Partial<Movimiento>>,
+      ];
+      expect(entity).toBe(Movimiento);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({
+        id: 'm1',
+        movimientoRelacionadoId: 'm2',
+        registradoPorId: 'user-1',
+      });
+      expect(rows[1]).toMatchObject({
+        id: 'm2',
+        movimientoRelacionadoId: 'm1',
+      });
+      expect(rows.every((r) => r.fecha instanceof Date)).toBe(true);
+      expect(cajasService.findOne).not.toHaveBeenCalled();
+      expect(personasService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('incluye a la persona a reembolsar en la query de personas', async () => {
+      const m = buildManager({
+        cajas: ['caja-uuid'],
+        personas: ['persona-uuid'],
+      });
+      await expect(
+        service.createManyWithManager(m as unknown as EntityManager, {
+          movimientos: [
+            nuevo('m1', {
+              tipo: TipoMovimiento.EGRESO,
+              estadoPago: EstadoPago.PENDIENTE_REEMBOLSO,
+              personaAReembolsarId: 'acreedor-uuid',
+            }),
+          ],
+        }),
+      ).rejects.toThrow(
+        new NotFoundException('Persona con ID acreedor-uuid no encontrada'),
+      );
+      expect(m.insert).not.toHaveBeenCalled();
+    });
+
+    it('caja inexistente lanza el mismo NotFound y no inserta nada', async () => {
+      const m = buildManager({ cajas: [], personas: ['persona-uuid'] });
+      await expect(
+        service.createManyWithManager(m as unknown as EntityManager, {
+          movimientos: [nuevo('m1')],
+        }),
+      ).rejects.toThrow(
+        new NotFoundException('Caja con ID caja-uuid no encontrada'),
+      );
+      expect(m.insert).not.toHaveBeenCalled();
+    });
+
+    it('responsable inexistente lanza el mismo NotFound y no inserta nada', async () => {
+      const m = buildManager({ cajas: ['caja-uuid'], personas: [] });
+      await expect(
+        service.createManyWithManager(m as unknown as EntityManager, {
+          movimientos: [nuevo('m1')],
+        }),
+      ).rejects.toThrow(
+        new NotFoundException('Persona con ID persona-uuid no encontrada'),
+      );
+      expect(m.insert).not.toHaveBeenCalled();
+    });
+
+    it('pendiente de reembolso sin acreedor falla antes de consultar', async () => {
+      const m = buildManager({ cajas: [], personas: [] });
+      await expect(
+        service.createManyWithManager(m as unknown as EntityManager, {
+          movimientos: [
+            nuevo('m1', { estadoPago: EstadoPago.PENDIENTE_REEMBOLSO }),
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(m.find).not.toHaveBeenCalled();
+      expect(m.insert).not.toHaveBeenCalled();
+    });
+
+    it('lista vacía no hace ninguna query', async () => {
+      const m = buildManager({ cajas: [], personas: [] });
+      await service.createManyWithManager(m as unknown as EntityManager, {
+        movimientos: [],
+      });
+      expect(m.find).not.toHaveBeenCalled();
+      expect(m.insert).not.toHaveBeenCalled();
     });
   });
 

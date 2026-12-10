@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, In } from 'typeorm';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { CajasService } from './cajas.service';
 import { Caja } from './entities/caja.entity';
@@ -948,6 +948,114 @@ describe('CajasService', () => {
         }),
       ).rejects.toThrow(BadRequestException);
       expect(repo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getOrCreateCajasPersonalesConManager', () => {
+    const caja = (propietarioId: string): Partial<Caja> => ({
+      id: `caja-${propietarioId}`,
+      tipo: CajaType.PERSONAL,
+      propietarioId,
+    });
+    const buildManager = (existentes: Partial<Caja>[]) => {
+      const repo = {
+        find: jest.fn().mockResolvedValue(existentes),
+        findOne: jest.fn(),
+        create: jest.fn((x: Partial<Caja>[]) => x),
+        save: jest.fn((x: Partial<Caja>[]) =>
+          Promise.resolve(
+            x.map((c) => ({ ...c, id: `nueva-${c.propietarioId}` })),
+          ),
+        ),
+      };
+      const raw = {
+        getRepository: jest.fn().mockReturnValue(repo),
+        query: jest.fn().mockResolvedValue([]),
+      };
+      return { repo, raw, manager: raw as unknown as EntityManager };
+    };
+
+    it('todas existentes: una sola lectura, sin consultar tipos ni insertar', async () => {
+      const { repo, raw, manager } = buildManager([caja('p1'), caja('p2')]);
+
+      const result = await service.getOrCreateCajasPersonalesConManager(
+        manager,
+        [{ propietarioId: 'p1' }, { propietarioId: 'p2' }],
+      );
+
+      expect(repo.find).toHaveBeenCalledTimes(1);
+      expect(repo.find).toHaveBeenCalledWith({
+        where: { tipo: CajaType.PERSONAL, propietarioId: In(['p1', 'p2']) },
+      });
+      expect(repo.findOne).not.toHaveBeenCalled();
+      expect(raw.query).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(result.get('p1')?.id).toBe('caja-p1');
+      expect(result.get('p2')?.id).toBe('caja-p2');
+    });
+
+    it('crea solo las faltantes en un único save', async () => {
+      const { repo, raw, manager } = buildManager([caja('p1')]);
+      raw.query.mockResolvedValue([
+        { tipo: PersonaType.PROTAGONISTA },
+        { tipo: PersonaType.EDUCADOR },
+      ]);
+
+      const result = await service.getOrCreateCajasPersonalesConManager(
+        manager,
+        [
+          { propietarioId: 'p1', nombrePropietario: 'Uno' },
+          { propietarioId: 'p2', nombrePropietario: 'Dos' },
+          { propietarioId: 'p3' },
+        ],
+      );
+
+      expect(raw.query).toHaveBeenCalledTimes(1);
+      expect(raw.query.mock.calls[0][1]).toEqual([['p2', 'p3']]);
+      expect(repo.save).toHaveBeenCalledTimes(1);
+      expect(repo.save).toHaveBeenCalledWith([
+        {
+          tipo: CajaType.PERSONAL,
+          propietarioId: 'p2',
+          nombre: 'Cuenta Personal - Dos',
+        },
+        { tipo: CajaType.PERSONAL, propietarioId: 'p3', nombre: undefined },
+      ]);
+      expect(result.get('p1')?.id).toBe('caja-p1');
+      expect(result.get('p2')?.id).toBe('nueva-p2');
+      expect(result.get('p3')?.id).toBe('nueva-p3');
+      expect(cajaRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('una agrupación entre las faltantes lanza el mensaje de siempre y no guarda nada', async () => {
+      const { repo, raw, manager } = buildManager([]);
+      raw.query.mockResolvedValue([
+        { tipo: PersonaType.PROTAGONISTA },
+        { tipo: PersonaType.AGRUPACION },
+      ]);
+
+      await expect(
+        service.getOrCreateCajasPersonalesConManager(manager, [
+          { propietarioId: 'p1' },
+          { propietarioId: 'agr' },
+        ]),
+      ).rejects.toThrow(
+        new BadRequestException(
+          'Una agrupación no puede tener caja personal: su plata va siempre a la caja del grupo',
+        ),
+      );
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('lista vacía no consulta nada', async () => {
+      const { repo, raw, manager } = buildManager([]);
+      const result = await service.getOrCreateCajasPersonalesConManager(
+        manager,
+        [],
+      );
+      expect(result.size).toBe(0);
+      expect(repo.find).not.toHaveBeenCalled();
+      expect(raw.query).not.toHaveBeenCalled();
     });
   });
 });

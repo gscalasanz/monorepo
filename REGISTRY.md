@@ -40,7 +40,7 @@
 | `BarChartCard` · `DonutChart` · `Sparkline` · `KpiStrip` · `ProgressTrack` · `StatCard` · `DistributionBar` · `ChartLegend` · `SERIES_COLORS` | ui (gráficos) | `apps/web/src/shared/components/charts/` → [ui](./REGISTRY-detail/ui.md#gráficos--sharedcomponentscharts) |
 | `BaseEntity` (UUID, timestamps, soft delete) | api (backend) | `apps/api/src/common/entities/base.entity.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
 | `Button` | ui | `apps/web/src/shared/components/ui/button.tsx` → [ui](./REGISTRY-detail/ui.md#button--sharedcomponentsuibuttontsx) |
-| `CajasService.getOrCreateCajaPersonalConManager` | api (backend/cajas) | `apps/api/src/modules/cajas/cajas.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
+| `CajasService.getOrCreateCajaPersonalConManager` · `getOrCreateCajasPersonalesConManager` (lote) | api (backend/cajas) | `apps/api/src/modules/cajas/cajas.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `calculateEventProfit` · `calculateProfitBySeller` | domain (web/evento) | `apps/web/src/shared/domain/evento/profit.ts` |
 | `CambioPrecioCampamentoService` (`preview` · `aplicar`) — `POST /campamentos/:id/cambio-precio[/preview]` | api (backend/campamentos) | `apps/api/src/modules/campamentos/services/cambio-precio-campamento.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `cn` | ui (lib) | `apps/web/src/shared/lib/utils.ts` → [ui](./REGISTRY-detail/ui.md#cn--sharedlibutilsts) |
@@ -64,6 +64,7 @@
 | `login` · `logout` · `register` · `changePassword` · `changeEmail` · `initializeSession` · `refreshSession` | api (web/auth) | `apps/web/src/shared/auth/session.ts` → [api](./REGISTRY-detail/api.md#auth) |
 | `makeJwt` · `tokenExpiringIn` | testing | `apps/web/src/shared/auth/testing/jwt.ts` → [testing](./REGISTRY-detail/testing.md) |
 | `MESSAGES` | domain (web/copy) | `apps/web/src/shared/copy/` |
+| `MovimientosService.createManyWithManager` · `NuevoMovimiento` (alta en lote) | api (backend/movimientos) | `apps/api/src/modules/movimientos/movimientos.service.ts` + `movimientos-lote.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `MovimientoCard` · `MovimientosTable` · `MovimientoConcepto` · `EstadoPagoBadge` · `MovimientoFilterTabs` · `filterMovimientosBy` · `confirmPagarReembolso` · `GastoFormDialog` · `IngresoFormDialog` · `toGastoDto`/`toGastoEventoDto`/`toIngresoDto` | ui (finanzas) | `apps/web/src/shared/components/finanzas/` → [ui](./REGISTRY-detail/ui.md#finanzas--sharedcomponentsfinanzas) |
 | `notify` · `AppToaster` | ui (feedback) | `apps/web/src/shared/notifications/` → [ui](./REGISTRY-detail/ui.md#notificaciones--sharednotifications) |
 | `Panel` · `NavChevron` · `InfoHint` · `FormCard` · `ButtonLink` | ui | `apps/web/src/shared/components/ui/` → [ui](./REGISTRY-detail/ui.md#panel--sharedcomponentsuipaneltsx) |

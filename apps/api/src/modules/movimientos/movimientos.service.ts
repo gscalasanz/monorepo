@@ -37,6 +37,14 @@ import {
   assertPersonaAReembolsar,
   resolverAcreedorReembolso,
 } from './reembolso.rules';
+import {
+  NuevoMovimiento,
+  buildMovimientoPayload,
+  noEncontrada,
+  validarReferenciasEnLote,
+} from './movimientos-lote';
+
+export type { NuevoMovimiento } from './movimientos-lote';
 
 /**
  * THE balance rule, defined once.
@@ -472,9 +480,32 @@ export class MovimientosService {
     await this.validateCreateDtoReferences(dto, manager);
     const entity = manager.create(
       Movimiento,
-      this.buildMovimientoPayload(dto, registradoPorId),
+      buildMovimientoPayload(dto, registradoPorId),
     );
     return manager.save(entity);
+  }
+
+  /**
+   * Alta en lote dentro de una transacción abierta: valida las referencias
+   * con una query por entidad (mismos errores que `createWithManager`) y
+   * persiste todo en UN solo INSERT. Los ids vienen del llamador, así un par
+   * puede insertarse ya linkeado vía `movimientoRelacionadoId`.
+   */
+  async createManyWithManager(
+    manager: EntityManager,
+    params: {
+      movimientos: readonly NuevoMovimiento[];
+      registradoPorId?: string;
+    },
+  ): Promise<void> {
+    const { movimientos, registradoPorId } = params;
+    if (movimientos.length === 0) return;
+    movimientos.forEach((dto) => assertPersonaAReembolsar(dto));
+    await validarReferenciasEnLote(manager, movimientos);
+    const filas = movimientos.map((dto) =>
+      buildMovimientoPayload(dto, registradoPorId),
+    );
+    await manager.insert(Movimiento, filas);
   }
 
   /**
@@ -697,19 +728,8 @@ export class MovimientosService {
   ): Promise<void> {
     const encontrada = await manager.findOne(entity, { where: { id } });
     if (!encontrada) {
-      throw new NotFoundException(`${etiqueta} con ID ${id} no encontrada`);
+      throw noEncontrada(etiqueta, id);
     }
-  }
-
-  private buildMovimientoPayload(
-    dto: CreateMovimientoDto,
-    registradoPorId?: string,
-  ): Partial<Movimiento> {
-    return {
-      ...dto,
-      fecha: dto.fecha ?? nowDate(),
-      ...(registradoPorId ? { registradoPorId } : {}),
-    };
   }
 
   private buildMovimientoEntity(
@@ -717,7 +737,7 @@ export class MovimientosService {
     registradoPorId?: string,
   ): Movimiento {
     return this.movimientoRepository.create(
-      this.buildMovimientoPayload(dto, registradoPorId),
+      buildMovimientoPayload(dto, registradoPorId),
     );
   }
 
