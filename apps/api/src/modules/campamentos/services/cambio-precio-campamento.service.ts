@@ -5,8 +5,9 @@ import {
   NotFoundException,
   forwardRef,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { Campamento } from '../entities/campamento.entity';
 import { CampamentoParticipante } from '../entities/campamento-participante.entity';
 import { Movimiento } from '../../movimientos/entities/movimiento.entity';
@@ -21,27 +22,24 @@ import {
 } from '../../../common/enums';
 import { roundCents } from '../../../common/utils/money.util';
 import { CambiarPrecioCampamentoDto } from '../dtos/cambiar-precio-campamento.dto';
-import {
-  AjustePrecioParticipanteDto,
-  CambioPrecioResultadoDto,
-} from '../dtos/cambio-precio-resultado.dto';
+import { CambioPrecioResultadoDto } from '../dtos/cambio-precio-resultado.dto';
 import { CAMBIO_PRECIO_MESSAGES } from '../constants/cambio-precio.messages';
 import {
   calcularAjustePrecio,
   resolverPrecioNuevo,
 } from '../helpers/cambio-precio';
 import { aporteNetoPorPersona } from '../helpers/aporte-campamento';
-import { construirMovimientosExcedente } from '../helpers/excedente-movimientos';
+import {
+  AjusteConParticipante,
+  agruparUpdatesParticipantes,
+  ajustesConExcedente,
+  construirExcedentesEnLote,
+} from '../helpers/cambio-precio-lote';
 
 interface AplicarCambioPrecioParams {
   campamentoId: string;
   dto: CambiarPrecioCampamentoDto;
   registradoPorId?: string;
-}
-
-interface AjusteConParticipante {
-  readonly participanteId: string;
-  readonly dto: AjustePrecioParticipanteDto;
 }
 
 @Injectable()
@@ -102,37 +100,27 @@ export class CambioPrecioCampamentoService {
       this.validarAjustes(ajustes, movimientos, campamento);
 
       await this.actualizarCostos(manager, campamento.id, dto);
-      const obtenerCajaGrupo = this.memoizar(() =>
-        this.cajasService.findCajaGrupo(),
-      );
       // Dos pasadas: primero todas las bonificaciones y montos, después los
       // excedentes. Así ningún egreso de excedente de la caja grupo reduce su
       // saldo antes de que se reviertan las bonificaciones (que también le
-      // restan a la caja grupo).
+      // restan a la caja grupo). Montos y excedentes van en lote: la cantidad
+      // de queries no crece con la cantidad de participantes.
       for (const ajuste of ajustes) {
-        await this.aplicarAjuste(manager, {
+        await this.ajustarBonificacion(manager, {
           ajuste,
           campamento,
           movimientos,
           registradoPorId,
         });
       }
-      for (const ajuste of ajustes) {
-        await this.acreditarExcedenteSiCorresponde(manager, {
-          ajuste,
-          campamento,
-          registradoPorId,
-          obtenerCajaGrupo,
-        });
-      }
+      await this.actualizarParticipantes(manager, ajustes);
+      await this.acreditarExcedentes(manager, {
+        ajustes,
+        campamento,
+        registradoPorId,
+      });
       return this.armarResultado(true, campamento, dto, ajustes);
     });
-  }
-
-  /** Resuelve la promesa una sola vez, recién en el primer uso. */
-  private memoizar<T>(fn: () => Promise<T>): () => Promise<T> {
-    let pendiente: Promise<T> | undefined;
-    return () => (pendiente ??= fn());
   }
 
   private validarPrecios(dto: CambiarPrecioCampamentoDto): void {
@@ -274,7 +262,8 @@ export class CambioPrecioCampamentoService {
     await manager.update(Campamento, campamentoId, costos);
   }
 
-  private async aplicarAjuste(
+  /** Revierte/re-otorga la bonificación si cambió (por persona). */
+  private async ajustarBonificacion(
     manager: EntityManager,
     params: {
       ajuste: AjusteConParticipante;
@@ -285,94 +274,77 @@ export class CambioPrecioCampamentoService {
   ): Promise<void> {
     const { ajuste, campamento, movimientos, registradoPorId } = params;
     const a = ajuste.dto;
-    if (a.montoBonificadoNuevo !== a.montoBonificadoAnterior) {
-      const egresoPrevio = this.buscarEgresoPrevio(movimientos, a.personaId);
-      if (egresoPrevio) {
-        await this.bonificacionesService.revertirConManager(
-          manager,
-          egresoPrevio.id,
-        );
-      }
-      if (a.montoBonificadoNuevo > 0) {
-        await this.bonificacionesService.otorgarConManager(manager, {
-          personaId: a.personaId,
-          monto: a.montoBonificadoNuevo,
-          campamentoId: campamento.id,
-          descripcion: `Bonificación campamento "${campamento.nombre}"`,
-          registradoPorId,
-        });
-      }
+    if (a.montoBonificadoNuevo === a.montoBonificadoAnterior) return;
+    const egresoPrevio = this.buscarEgresoPrevio(movimientos, a.personaId);
+    if (egresoPrevio) {
+      await this.bonificacionesService.revertirConManager(
+        manager,
+        egresoPrevio.id,
+      );
     }
-    await manager.update(CampamentoParticipante, ajuste.participanteId, {
-      montoAsignado: a.montoAsignadoNuevo,
-      montoBonificado: a.montoBonificadoNuevo,
-    });
+    if (a.montoBonificadoNuevo > 0) {
+      await this.bonificacionesService.otorgarConManager(manager, {
+        personaId: a.personaId,
+        monto: a.montoBonificadoNuevo,
+        campamentoId: campamento.id,
+        descripcion: `Bonificación campamento "${campamento.nombre}"`,
+        registradoPorId,
+      });
+    }
   }
 
-  private async acreditarExcedenteSiCorresponde(
+  /** Un UPDATE por combinación de montos nuevos, no uno por participante. */
+  private async actualizarParticipantes(
+    manager: EntityManager,
+    ajustes: AjusteConParticipante[],
+  ): Promise<void> {
+    for (const grupo of agruparUpdatesParticipantes(ajustes)) {
+      await manager.update(
+        CampamentoParticipante,
+        { id: In([...grupo.ids]) },
+        {
+          montoAsignado: grupo.montoAsignado,
+          montoBonificado: grupo.montoBonificado,
+        },
+      );
+    }
+  }
+
+  /**
+   * Mueve los excedentes de la caja grupo a las cuentas personales: cajas
+   * personales resueltas en lote y todos los pares (ya linkeados) en un solo
+   * INSERT.
+   */
+  private async acreditarExcedentes(
     manager: EntityManager,
     params: {
-      ajuste: AjusteConParticipante;
+      ajustes: AjusteConParticipante[];
       campamento: Campamento;
       registradoPorId?: string;
-      obtenerCajaGrupo: () => Promise<{ id: string }>;
     },
   ): Promise<void> {
-    const { ajuste, campamento, registradoPorId, obtenerCajaGrupo } = params;
-    const a = ajuste.dto;
-    if (a.acreditadoACuenta > 0) {
-      await this.acreditarExcedenteConManager(manager, {
-        personaId: a.personaId,
-        nombrePersona: a.nombre,
-        campamentoId: campamento.id,
-        monto: a.acreditadoACuenta,
-        descripcion: `Excedente campamento "${campamento.nombre}" por cambio de precio`,
-        registradoPorId,
-        obtenerCajaGrupo,
-      });
-    }
-  }
-
-  /** Mueve el excedente de la caja grupo a la cuenta personal (par linkeado). */
-  private async acreditarExcedenteConManager(
-    manager: EntityManager,
-    params: {
-      personaId: string;
-      nombrePersona: string;
-      campamentoId: string;
-      monto: number;
-      descripcion: string;
-      registradoPorId?: string;
-      obtenerCajaGrupo: () => Promise<{ id: string }>;
-    },
-  ): Promise<void> {
-    const { obtenerCajaGrupo, ...datos } = params;
-    const cajaGrupo = await obtenerCajaGrupo();
-    const cajaPersonal =
-      await this.cajasService.getOrCreateCajaPersonalConManager(manager, {
-        propietarioId: datos.personaId,
-        nombrePropietario: datos.nombrePersona,
-      });
-    const { egreso, ingreso } = construirMovimientosExcedente({
-      ...datos,
+    const { campamento, registradoPorId } = params;
+    const excedentes = ajustesConExcedente(params.ajustes);
+    if (excedentes.length === 0) return;
+    const cajaGrupo = await this.cajasService.findCajaGrupo();
+    const cajasPersonales =
+      await this.cajasService.getOrCreateCajasPersonalesConManager(
+        manager,
+        excedentes.map((a) => ({
+          propietarioId: a.personaId,
+          nombrePropietario: a.nombre,
+        })),
+      );
+    const movimientos = construirExcedentesEnLote({
+      excedentes,
+      campamento,
       cajaGrupoId: cajaGrupo.id,
-      cajaPersonalId: cajaPersonal.id,
+      cajasPersonales,
+      generarId: randomUUID,
     });
-    const egresoCreado = await this.movimientosService.createWithManager(
-      manager,
-      egreso,
-      datos.registradoPorId,
-    );
-    const ingresoCreado = await this.movimientosService.createWithManager(
-      manager,
-      ingreso,
-      datos.registradoPorId,
-    );
-    await manager.update(Movimiento, egresoCreado.id, {
-      movimientoRelacionadoId: ingresoCreado.id,
-    });
-    await manager.update(Movimiento, ingresoCreado.id, {
-      movimientoRelacionadoId: egresoCreado.id,
+    await this.movimientosService.createManyWithManager(manager, {
+      movimientos,
+      registradoPorId,
     });
   }
 

@@ -1,12 +1,12 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { CambioPrecioCampamentoService } from './cambio-precio-campamento.service';
 import { Campamento } from '../entities/campamento.entity';
 import { CampamentoParticipante } from '../entities/campamento-participante.entity';
 import { BonificacionesService } from '../../bonificaciones/bonificaciones.service';
 import { MovimientosService } from '../../movimientos/movimientos.service';
 import { CajasService } from '../../cajas/cajas.service';
-import { Movimiento } from '../../movimientos/entities/movimiento.entity';
+import { NuevoMovimiento } from '../../movimientos/movimientos.service';
 import {
   AplicarPrecioCampamento,
   ConceptoMovimiento,
@@ -49,10 +49,12 @@ describe('CambioPrecioCampamentoService', () => {
   const movimientosService = {
     findByRelatedEntity: jest.fn(),
     createWithManager: jest.fn(),
+    createManyWithManager: jest.fn(),
   };
   const cajasService = {
     findCajaGrupo: jest.fn(),
     getOrCreateCajaPersonalConManager: jest.fn(),
+    getOrCreateCajasPersonalesConManager: jest.fn(),
   };
   const dataSource = {
     transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
@@ -116,6 +118,18 @@ describe('CambioPrecioCampamentoService', () => {
     movimientosService.findByRelatedEntity.mockResolvedValue(movimientos);
   };
 
+  /** Movimientos pasados al único alta en lote. */
+  const movimientosCreados = (): NuevoMovimiento[] => {
+    expect(movimientosService.createManyWithManager).toHaveBeenCalledTimes(1);
+    const [m, params] = movimientosService.createManyWithManager.mock
+      .calls[0] as [unknown, { movimientos: NuevoMovimiento[] }];
+    expect(m).toBe(manager);
+    return params.movimientos;
+  };
+
+  const updatesParticipantes = () =>
+    manager.update.mock.calls.filter(([e]) => e === CampamentoParticipante);
+
   const aplicar = (dto: Parameters<typeof service.aplicar>[0]['dto']) =>
     service.aplicar({ campamentoId: CAMP_ID, dto, registradoPorId: 'u1' });
 
@@ -123,14 +137,18 @@ describe('CambioPrecioCampamentoService', () => {
     jest.clearAllMocks();
     lockQb.getOne.mockResolvedValue({ id: CAMP_ID });
     cajasService.findCajaGrupo.mockResolvedValue({ id: 'caja-grupo' });
-    cajasService.getOrCreateCajaPersonalConManager.mockImplementation(
-      (_m: unknown, { propietarioId }: { propietarioId: string }) =>
-        Promise.resolve({ id: `caja-personal-${propietarioId}` }),
+    cajasService.getOrCreateCajasPersonalesConManager.mockImplementation(
+      (_m: unknown, personas: { propietarioId: string }[]) =>
+        Promise.resolve(
+          new Map(
+            personas.map(({ propietarioId }) => [
+              propietarioId,
+              { id: `caja-personal-${propietarioId}` },
+            ]),
+          ),
+        ),
     );
-    let seq = 0;
-    movimientosService.createWithManager.mockImplementation(() =>
-      Promise.resolve({ id: `mov-${++seq}` }),
-    );
+    movimientosService.createManyWithManager.mockResolvedValue(undefined);
   });
 
   it('sin precios lanza SIN_PRECIO', async () => {
@@ -181,7 +199,7 @@ describe('CambioPrecioCampamentoService', () => {
       { id: 'p2', A: 400, B: 0, T: 400 },
     ]);
     await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
-    expect(movimientosService.createWithManager).toHaveBeenCalledTimes(4);
+    expect(movimientosCreados()).toHaveLength(4);
     expect(cajasService.findCajaGrupo).toHaveBeenCalledTimes(1);
   });
 
@@ -209,7 +227,7 @@ describe('CambioPrecioCampamentoService', () => {
     });
     expect(manager.update).toHaveBeenCalledWith(
       CampamentoParticipante,
-      'cp-p1',
+      { id: In(['cp-p1']) },
       { montoAsignado: 300, montoBonificado: 100 },
     );
     expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
@@ -225,7 +243,7 @@ describe('CambioPrecioCampamentoService', () => {
     expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
     expect(manager.update).toHaveBeenCalledWith(
       CampamentoParticipante,
-      'cp-p1',
+      { id: In(['cp-p1']) },
       { montoAsignado: 200, montoBonificado: 0 },
     );
     expect(r.totales).toEqual({
@@ -278,7 +296,7 @@ describe('CambioPrecioCampamentoService', () => {
     expect(bonificaciones.otorgarConManager).not.toHaveBeenCalled();
     expect(manager.update).toHaveBeenCalledWith(
       CampamentoParticipante,
-      'cp-e1',
+      { id: In(['cp-e1']) },
       { montoAsignado: 0, montoBonificado: 0 },
     );
   });
@@ -292,11 +310,13 @@ describe('CambioPrecioCampamentoService', () => {
     expect(r.ajustes.map((a) => a.personaId)).toEqual(['p1']);
     expect(r.costoEducadores).toBe(100);
     expect(r.costoPorPersona).toBe(300);
-    expect(manager.update).not.toHaveBeenCalledWith(
-      CampamentoParticipante,
-      'cp-e1',
-      expect.anything(),
-    );
+    expect(updatesParticipantes()).toEqual([
+      [
+        CampamentoParticipante,
+        { id: In(['cp-p1']) },
+        { montoAsignado: 300, montoBonificado: 0 },
+      ],
+    ]);
   });
 
   it('ignora participantes dados de baja', async () => {
@@ -321,32 +341,26 @@ describe('CambioPrecioCampamentoService', () => {
       armar([{ id: 'p1', A: 400, B: 0, T: 400 }]);
       const r = await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
       expect(r.ajustes[0].acreditadoACuenta).toBe(100);
-      expect(movimientosService.createWithManager).toHaveBeenNthCalledWith(
-        1,
-        manager,
-        expect.objectContaining({
-          ...movBase,
-          cajaId: 'caja-grupo',
-          tipo: TipoMovimiento.EGRESO,
-        }),
-        'u1',
-      );
-      expect(movimientosService.createWithManager).toHaveBeenNthCalledWith(
-        2,
-        manager,
-        expect.objectContaining({
-          ...movBase,
-          cajaId: 'caja-personal-p1',
-          tipo: TipoMovimiento.INGRESO,
-        }),
-        'u1',
-      );
-      expect(manager.update).toHaveBeenCalledWith(Movimiento, 'mov-1', {
-        movimientoRelacionadoId: 'mov-2',
+      const [egreso, ingreso] = movimientosCreados();
+      expect(egreso).toEqual({
+        ...movBase,
+        id: expect.any(String),
+        movimientoRelacionadoId: ingreso.id,
+        cajaId: 'caja-grupo',
+        tipo: TipoMovimiento.EGRESO,
       });
-      expect(manager.update).toHaveBeenCalledWith(Movimiento, 'mov-2', {
-        movimientoRelacionadoId: 'mov-1',
+      expect(ingreso).toEqual({
+        ...movBase,
+        id: expect.any(String),
+        movimientoRelacionadoId: egreso.id,
+        cajaId: 'caja-personal-p1',
+        tipo: TipoMovimiento.INGRESO,
       });
+      expect(egreso.id).not.toBe(ingreso.id);
+      expect(
+        movimientosService.createManyWithManager.mock.calls[0][1],
+      ).toMatchObject({ registradoPorId: 'u1' });
+      expect(movimientosService.createWithManager).not.toHaveBeenCalled();
     });
 
     it('400->100 con B200 T200: revierte, no otorga y acredita 100', async () => {
@@ -361,24 +375,26 @@ describe('CambioPrecioCampamentoService', () => {
         devueltoAlFondo: 200,
         acreditadoACuenta: 100,
       });
-      expect(movimientosService.createWithManager).toHaveBeenCalledTimes(2);
+      expect(movimientosCreados()).toHaveLength(2);
     });
 
     it('resuelve la caja personal con el manager (la crea si falta)', async () => {
       armar([{ id: 'p1', A: 400, B: 0, T: 400 }]);
       await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
       expect(
-        cajasService.getOrCreateCajaPersonalConManager,
-      ).toHaveBeenCalledWith(manager, {
-        propietarioId: 'p1',
-        nombrePropietario: 'Nombre p1',
-      });
+        cajasService.getOrCreateCajasPersonalesConManager,
+      ).toHaveBeenCalledWith(manager, [
+        { propietarioId: 'p1', nombrePropietario: 'Nombre p1' },
+      ]);
     });
 
     it('sin excedente no crea movimientos', async () => {
       armar([{ id: 'p1', A: 400, B: 100, T: 200 }]);
       await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
-      expect(movimientosService.createWithManager).not.toHaveBeenCalled();
+      expect(movimientosService.createManyWithManager).not.toHaveBeenCalled();
+      expect(
+        cajasService.getOrCreateCajasPersonalesConManager,
+      ).not.toHaveBeenCalled();
     });
 
     it('ajusta todas las bonificaciones antes de crear cualquier excedente', async () => {
@@ -394,10 +410,10 @@ describe('CambioPrecioCampamentoService', () => {
         ...bonificaciones.otorgarConManager.mock.invocationCallOrder,
       );
       const primerExcedente = Math.min(
-        ...movimientosService.createWithManager.mock.invocationCallOrder,
+        ...movimientosService.createManyWithManager.mock.invocationCallOrder,
       );
       expect(bonificaciones.revertirConManager).toHaveBeenCalledTimes(1);
-      expect(movimientosService.createWithManager).toHaveBeenCalledTimes(2);
+      expect(movimientosCreados()).toHaveLength(2);
       expect(ultimaBonificacion).toBeLessThan(primerExcedente);
     });
 
@@ -416,10 +432,10 @@ describe('CambioPrecioCampamentoService', () => {
           ),
         );
         expect(manager.update).not.toHaveBeenCalled();
-        expect(movimientosService.createWithManager).not.toHaveBeenCalled();
+        expect(movimientosService.createManyWithManager).not.toHaveBeenCalled();
         expect(bonificaciones.revertirConManager).not.toHaveBeenCalled();
         expect(
-          cajasService.getOrCreateCajaPersonalConManager,
+          cajasService.getOrCreateCajasPersonalesConManager,
         ).not.toHaveBeenCalled();
       });
 
@@ -435,6 +451,78 @@ describe('CambioPrecioCampamentoService', () => {
         const r = await aplicar(dto);
         expect(r.ajustes).toHaveLength(1);
       });
+    });
+  });
+
+  describe('presupuesto de queries (regresión de performance)', () => {
+    const N = 40;
+    const ids = Array.from({ length: N }, (_, i) => `p${i}`);
+
+    it(`con ${N} excedentes las escrituras no crecen con N`, async () => {
+      armar(ids.map((id) => ({ id, A: 400, B: 0, T: 400 })));
+      await aplicar({ costoPorPersona: 300, aplicarA: TODOS });
+
+      const movs = movimientosCreados();
+      expect(movs).toHaveLength(2 * N);
+      const porId = new Map(movs.map((m) => [m.id, m]));
+      expect(porId.size).toBe(2 * N);
+      const egresos = movs.filter((m) => m.tipo === TipoMovimiento.EGRESO);
+      expect(egresos).toHaveLength(N);
+      for (const egreso of egresos) {
+        const ingreso = porId.get(egreso.movimientoRelacionadoId ?? '');
+        expect(ingreso).toBeDefined();
+        expect(ingreso?.tipo).toBe(TipoMovimiento.INGRESO);
+        expect(ingreso?.movimientoRelacionadoId).toBe(egreso.id);
+        expect(ingreso?.responsableId).toBe(egreso.responsableId);
+        expect(ingreso?.monto).toBe(100);
+        expect(egreso.monto).toBe(100);
+        expect(egreso.cajaId).toBe('caja-grupo');
+        expect(ingreso?.cajaId).toBe(`caja-personal-${egreso.responsableId}`);
+      }
+      expect(new Set(egresos.map((e) => e.responsableId))).toEqual(
+        new Set(ids),
+      );
+
+      expect(
+        cajasService.getOrCreateCajasPersonalesConManager,
+      ).toHaveBeenCalledTimes(1);
+      expect(cajasService.findCajaGrupo).toHaveBeenCalledTimes(1);
+      expect(updatesParticipantes()).toEqual([
+        [
+          CampamentoParticipante,
+          { id: In(ids.map((id) => `cp-${id}`)) },
+          { montoAsignado: 300, montoBonificado: 0 },
+        ],
+      ]);
+      expect(movimientosService.createWithManager).not.toHaveBeenCalled();
+      expect(
+        cajasService.getOrCreateCajaPersonalConManager,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('agrupa los updates de participantes por montos nuevos', async () => {
+      armar([
+        { id: 'p1', A: 400, B: 0, T: 0 },
+        { id: 'e1', tipo: PersonaType.EDUCADOR, A: 100, B: 0, T: 0 },
+        { id: 'p2', A: 400, B: 0, T: 0 },
+      ]);
+      await aplicar({
+        costoPorPersona: 300,
+        costoEducadores: 50,
+        aplicarA: TODOS,
+      });
+      expect(updatesParticipantes()).toEqual([
+        [
+          CampamentoParticipante,
+          { id: In(['cp-p1', 'cp-p2']) },
+          { montoAsignado: 300, montoBonificado: 0 },
+        ],
+        [
+          CampamentoParticipante,
+          { id: In(['cp-e1']) },
+          { montoAsignado: 50, montoBonificado: 0 },
+        ],
+      ]);
     });
   });
 

@@ -1,4 +1,4 @@
-import { CreateMovimientoDto } from '../../movimientos/dtos';
+import { NuevoMovimiento } from '../../movimientos/movimientos-lote';
 import {
   ConceptoMovimiento,
   EstadoPago,
@@ -7,6 +7,8 @@ import {
 } from '../../../common/enums';
 
 interface ExcedenteMovimientosParams {
+  egresoId: string;
+  ingresoId: string;
   personaId: string;
   campamentoId: string;
   monto: number;
@@ -17,11 +19,12 @@ interface ExcedenteMovimientosParams {
 
 /**
  * Par de movimientos que acredita a una persona el excedente de campamento:
- * EGRESO en la caja del grupo e INGRESO en su cuenta personal.
+ * EGRESO en la caja del grupo e INGRESO en su cuenta personal, ya linkeados
+ * entre sí (ids provistos por el llamador) para insertarse en un solo INSERT.
  */
 export function construirMovimientosExcedente(
   params: ExcedenteMovimientosParams,
-): { egreso: CreateMovimientoDto; ingreso: CreateMovimientoDto } {
+): { egreso: NuevoMovimiento; ingreso: NuevoMovimiento } {
   const base = {
     monto: params.monto,
     concepto: ConceptoMovimiento.CAMPAMENTO_EXCEDENTE,
@@ -35,11 +38,15 @@ export function construirMovimientosExcedente(
   return {
     egreso: {
       ...base,
+      id: params.egresoId,
+      movimientoRelacionadoId: params.ingresoId,
       cajaId: params.cajaGrupoId,
       tipo: TipoMovimiento.EGRESO,
     },
     ingreso: {
       ...base,
+      id: params.ingresoId,
+      movimientoRelacionadoId: params.egresoId,
       cajaId: params.cajaPersonalId,
       tipo: TipoMovimiento.INGRESO,
     },
