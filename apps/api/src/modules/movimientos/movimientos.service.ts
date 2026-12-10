@@ -21,8 +21,6 @@ import { UpdateMovimientoDto } from './dtos/update-movimiento.dto';
 import { FilterMovimientosDto } from './dtos/filter-movimientos.dto';
 import { CreateTransferenciaDto } from './dtos/create-transferencia.dto';
 import { CajasService } from '../cajas/cajas.service';
-import { Caja } from '../cajas/entities/caja.entity';
-import { Persona } from '../personas/entities/persona.entity';
 import { PersonasService } from '../personas/personas.service';
 import { PaginatedResponseDto } from '../../common/dtos';
 import {
@@ -38,41 +36,17 @@ import {
   resolverAcreedorReembolso,
 } from './reembolso.rules';
 import {
-  NuevoMovimiento,
+  CrearMovimientosEnLoteParams,
   buildMovimientoPayload,
-  noEncontrada,
-  validarReferenciasEnLote,
+  crearMovimientosEnLote,
+  validarReferenciasEnManager,
 } from './movimientos-lote';
+import { SALDO_PARAMS, SALDO_SUM_EXPRESSION } from './saldo.rules';
 
-export type { NuevoMovimiento } from './movimientos-lote';
-
-/**
- * THE balance rule, defined once.
- *
- * A movimiento only moves the caja when the money actually changed hands, so
- * both pending states are excluded — they are mirror images of each other:
- *
- * - INGRESO PENDIENTE_COBRO: a receivable. The sale is recorded but not
- *   collected (e.g. a WhatsApp order), so the money is NOT in the caja yet.
- * - EGRESO PENDIENTE_REEMBOLSO: a liability. Someone paid a group expense out
- *   of pocket, so the money is STILL in the caja until the refund is issued.
- *
- * Shared by calcularSaldo and calcularSaldosBatch on purpose: this used to be
- * copy-pasted in both, and two copies of a money rule are a defect waiting for
- * someone to update only one of them.
- */
-const SALDO_SUM_EXPRESSION = `SUM(CASE
-  WHEN m.tipo = :ingreso AND m.estadoPago != :pendienteCobro THEN m.monto
-  WHEN m.tipo = :egreso AND m.estadoPago != :pendienteReembolso THEN -m.monto
-  ELSE 0
-END)`;
-
-const SALDO_PARAMS = {
-  ingreso: TipoMovimiento.INGRESO,
-  egreso: TipoMovimiento.EGRESO,
-  pendienteCobro: EstadoPago.PENDIENTE_COBRO,
-  pendienteReembolso: EstadoPago.PENDIENTE_REEMBOLSO,
-} as const;
+export type {
+  CrearMovimientosEnLoteParams,
+  NuevoMovimiento,
+} from './movimientos-lote';
 
 @Injectable()
 export class MovimientosService {
@@ -490,22 +464,14 @@ export class MovimientosService {
    * con una query por entidad (mismos errores que `createWithManager`) y
    * persiste todo en UN solo INSERT. Los ids vienen del llamador, así un par
    * puede insertarse ya linkeado vía `movimientoRelacionadoId`.
+   * Usa `manager.insert`: NO corren listeners/subscribers de la entidad, y un
+   * INSERT está acotado a 65535 parámetros de Postgres (sobra para campamentos).
    */
   async createManyWithManager(
     manager: EntityManager,
-    params: {
-      movimientos: readonly NuevoMovimiento[];
-      registradoPorId?: string;
-    },
+    params: CrearMovimientosEnLoteParams,
   ): Promise<void> {
-    const { movimientos, registradoPorId } = params;
-    if (movimientos.length === 0) return;
-    movimientos.forEach((dto) => assertPersonaAReembolsar(dto));
-    await validarReferenciasEnLote(manager, movimientos);
-    const filas = movimientos.map((dto) =>
-      buildMovimientoPayload(dto, registradoPorId),
-    );
-    await manager.insert(Movimiento, filas);
+    return crearMovimientosEnLote(manager, params);
   }
 
   /**
@@ -695,40 +661,11 @@ export class MovimientosService {
     manager?: EntityManager,
   ): Promise<void> {
     assertPersonaAReembolsar(dto);
-    if (!manager) {
-      await this.cajasService.findOne(dto.cajaId);
-      await this.personasService.findOne(dto.responsableId);
-      if (dto.personaAReembolsarId) {
-        await this.personasService.findOne(dto.personaAReembolsarId);
-      }
-      return;
-    }
-    await this.assertExisteEnManager(manager, Caja, dto.cajaId, 'Caja');
-    await this.assertExisteEnManager(
-      manager,
-      Persona,
-      dto.responsableId,
-      'Persona',
-    );
+    if (manager) return validarReferenciasEnManager(manager, dto);
+    await this.cajasService.findOne(dto.cajaId);
+    await this.personasService.findOne(dto.responsableId);
     if (dto.personaAReembolsarId) {
-      await this.assertExisteEnManager(
-        manager,
-        Persona,
-        dto.personaAReembolsarId,
-        'Persona',
-      );
-    }
-  }
-
-  private async assertExisteEnManager(
-    manager: EntityManager,
-    entity: typeof Caja | typeof Persona,
-    id: string,
-    etiqueta: 'Caja' | 'Persona',
-  ): Promise<void> {
-    const encontrada = await manager.findOne(entity, { where: { id } });
-    if (!encontrada) {
-      throw noEncontrada(etiqueta, id);
+      await this.personasService.findOne(dto.personaAReembolsarId);
     }
   }
 

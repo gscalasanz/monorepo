@@ -5,6 +5,7 @@ import { Caja } from '../cajas/entities/caja.entity';
 import { Persona } from '../personas/entities/persona.entity';
 import { CreateMovimientoDto } from './dtos/create-movimiento.dto';
 import { Movimiento } from './entities/movimiento.entity';
+import { assertPersonaAReembolsar } from './reembolso.rules';
 
 /**
  * Movimiento a crear en lote: el id lo genera el llamador para poder
@@ -15,10 +16,15 @@ export type NuevoMovimiento = CreateMovimientoDto & {
   movimientoRelacionadoId?: string;
 };
 
+export interface CrearMovimientosEnLoteParams {
+  movimientos: readonly NuevoMovimiento[];
+  registradoPorId?: string;
+}
+
 type EntidadReferenciada = typeof Caja | typeof Persona;
 type EtiquetaReferencia = 'Caja' | 'Persona';
 
-export function noEncontrada(
+function noEncontrada(
   etiqueta: EtiquetaReferencia,
   id: string,
 ): NotFoundException {
@@ -77,4 +83,58 @@ export async function validarReferenciasEnLote(
     const faltante = personasDe(dto).find((id) => !personas.has(id));
     if (faltante) throw noEncontrada('Persona', faltante);
   }
+}
+
+async function assertExisteEnManager(
+  manager: EntityManager,
+  ref: {
+    entity: EntidadReferenciada;
+    id: string;
+    etiqueta: EtiquetaReferencia;
+  },
+): Promise<void> {
+  const encontrada = await manager.findOne(ref.entity, {
+    where: { id: ref.id },
+  });
+  if (!encontrada) throw noEncontrada(ref.etiqueta, ref.id);
+}
+
+/**
+ * Validación individual dentro de una transacción (camino de
+ * `createWithManager`): una query por referencia, en el mismo orden.
+ */
+export async function validarReferenciasEnManager(
+  manager: EntityManager,
+  dto: CreateMovimientoDto,
+): Promise<void> {
+  await assertExisteEnManager(manager, {
+    entity: Caja,
+    id: dto.cajaId,
+    etiqueta: 'Caja',
+  });
+  for (const id of personasDe(dto)) {
+    await assertExisteEnManager(manager, {
+      entity: Persona,
+      id,
+      etiqueta: 'Persona',
+    });
+  }
+}
+
+/**
+ * Alta en lote (cuerpo de `MovimientosService.createManyWithManager`):
+ * valida, arma los payloads y persiste con un único `manager.insert`.
+ */
+export async function crearMovimientosEnLote(
+  manager: EntityManager,
+  params: CrearMovimientosEnLoteParams,
+): Promise<void> {
+  const { movimientos, registradoPorId } = params;
+  if (movimientos.length === 0) return;
+  movimientos.forEach((dto) => assertPersonaAReembolsar(dto));
+  await validarReferenciasEnLote(manager, movimientos);
+  const filas = movimientos.map((dto) =>
+    buildMovimientoPayload(dto, registradoPorId),
+  );
+  await manager.insert(Movimiento, filas);
 }

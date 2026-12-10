@@ -1047,6 +1047,31 @@ describe('CajasService', () => {
       expect(repo.save).not.toHaveBeenCalled();
     });
 
+    it('la misma persona repetida y sin caja crea una sola caja', async () => {
+      const { repo, raw, manager } = buildManager([]);
+      raw.query.mockResolvedValue([{ tipo: PersonaType.PROTAGONISTA }]);
+
+      const result = await service.getOrCreateCajasPersonalesConManager(
+        manager,
+        [
+          { propietarioId: 'p1', nombrePropietario: 'Uno' },
+          { propietarioId: 'p1', nombrePropietario: 'Uno' },
+        ],
+      );
+
+      expect(raw.query.mock.calls[0][1]).toEqual([['p1']]);
+      expect(repo.save).toHaveBeenCalledTimes(1);
+      expect(repo.save).toHaveBeenCalledWith([
+        {
+          tipo: CajaType.PERSONAL,
+          propietarioId: 'p1',
+          nombre: 'Cuenta Personal - Uno',
+        },
+      ]);
+      expect(result.size).toBe(1);
+      expect(result.get('p1')?.id).toBe('nueva-p1');
+    });
+
     it('lista vacía no consulta nada', async () => {
       const { repo, raw, manager } = buildManager([]);
       const result = await service.getOrCreateCajasPersonalesConManager(

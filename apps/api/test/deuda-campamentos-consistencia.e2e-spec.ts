@@ -38,8 +38,19 @@ import {
   Rama,
   CargoEducador,
   AplicarPrecioCampamento,
+  ConceptoMovimiento,
   MedioPago,
+  TipoMovimiento,
 } from '../src/common/enums';
+
+interface ExcedenteRow {
+  id: string;
+  tipo: TipoMovimiento;
+  caja_id: string;
+  responsable_id: string;
+  monto: string;
+  movimiento_relacionado_id: string | null;
+}
 
 const LOCAL_DATABASE_URL =
   'postgresql://test_user:test_password@localhost:5433/scout_test';
@@ -201,6 +212,80 @@ describe('Consistencia de deuda de campamentos entre las 5 rutas (e2e, delta)', 
     expect(despuesAgregada.total - antesAgregada.total).toBe(30000);
     expect(despuesConsolidado - antesConsolidado).toBe(30000);
     expect(await cajasService.getSaldoCuentaPersonal(pagador.id)).toBe(20000);
+  });
+
+  it('varios excedentes: cada par egreso/ingreso queda linkeado en Postgres', async () => {
+    const suffix = Date.now();
+    const pagos = [50000, 45000, 40000];
+    const pagadores: Awaited<
+      ReturnType<PersonasService['createProtagonista']>
+    >[] = [];
+    for (const [i] of pagos.entries()) {
+      pagadores.push(
+        await personasService.createProtagonista({
+          nombre: `${PREFIX}-PagadorLote${i}-${suffix}`,
+          rama: Rama.MANADA,
+        }),
+      );
+    }
+    const campamento = await campamentosService.create({
+      nombre: `${PREFIX}-CampLote-${suffix}`,
+      fechaInicio: new Date('2027-03-15'),
+      fechaFin: new Date('2027-03-22'),
+      costoPorPersona: 50000,
+      costoEducadores: 0,
+    });
+    for (const [i, persona] of pagadores.entries()) {
+      await campamentosService.addParticipante(campamento.id, {
+        personaId: persona.id,
+      });
+      await campamentosService.registrarPago(campamento.id, persona.id, {
+        montoPagado: pagos[i],
+        medioPago: MedioPago.EFECTIVO,
+      });
+    }
+
+    // 50000 -> 30000: excedentes 20000, 15000 y 10000.
+    const resultado = await cambioPrecioService.aplicar({
+      campamentoId: campamento.id,
+      dto: { costoPorPersona: 30000, aplicarA: AplicarPrecioCampamento.TODOS },
+    });
+    expect(resultado.totales.acreditadoACuentas).toBe(45000);
+
+    const filas: ExcedenteRow[] = await dataSource.query(
+      `SELECT id, tipo, caja_id, responsable_id, monto,
+              movimiento_relacionado_id
+         FROM movimientos
+        WHERE campamento_id = $1 AND concepto = $2
+          AND "deletedAt" IS NULL`,
+      [campamento.id, ConceptoMovimiento.CAMPAMENTO_EXCEDENTE],
+    );
+    expect(filas).toHaveLength(2 * pagadores.length);
+    const porId = new Map(filas.map((f) => [f.id, f]));
+    const cajaGrupo = await cajasService.findCajaGrupo();
+
+    for (const [i, persona] of pagadores.entries()) {
+      const egreso = filas.find(
+        (f) =>
+          f.tipo === TipoMovimiento.EGRESO && f.responsable_id === persona.id,
+      );
+      const ingreso = porId.get(egreso?.movimiento_relacionado_id ?? '');
+      const cajaPersonal = await cajasService.findCajaPersonal(persona.id);
+      const excedente = pagos[i] - 30000;
+
+      expect(egreso).toMatchObject({ caja_id: cajaGrupo.id });
+      expect(Number(egreso?.monto)).toBe(excedente);
+      expect(ingreso).toMatchObject({
+        tipo: TipoMovimiento.INGRESO,
+        responsable_id: persona.id,
+        caja_id: cajaPersonal?.id,
+        movimiento_relacionado_id: egreso?.id,
+      });
+      expect(Number(ingreso?.monto)).toBe(excedente);
+      expect(await cajasService.getSaldoCuentaPersonal(persona.id)).toBe(
+        excedente,
+      );
+    }
   });
 });
 

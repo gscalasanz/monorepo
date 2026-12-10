@@ -44,6 +44,18 @@ function nombreCajaPersonal(nombrePropietario?: string): string | undefined {
     : undefined;
 }
 
+/** Primera aparición de cada propietario: evita crear dos cajas a la misma persona. */
+function unicasPorPropietario(
+  personas: readonly PropietarioCajaPersonal[],
+): PropietarioCajaPersonal[] {
+  const vistos = new Set<string>();
+  return personas.filter((p) => {
+    if (vistos.has(p.propietarioId)) return false;
+    vistos.add(p.propietarioId);
+    return true;
+  });
+}
+
 /** Aggregate row (total + count) produced by `row_to_json` in the consolidado query. */
 interface ConsolidadoAggregateRow {
   total: number | string;
@@ -377,8 +389,9 @@ export class CajasService {
    */
   async getOrCreateCajasPersonalesConManager(
     manager: EntityManager,
-    personas: readonly PropietarioCajaPersonal[],
+    entrada: readonly PropietarioCajaPersonal[],
   ): Promise<ReadonlyMap<string, Caja>> {
+    const personas = unicasPorPropietario(entrada);
     if (personas.length === 0) return new Map();
     const repository = manager.getRepository(Caja);
     const existentes = await repository.find({

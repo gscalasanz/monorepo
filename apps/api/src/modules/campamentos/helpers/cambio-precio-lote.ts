@@ -25,15 +25,24 @@ export interface UpdateParticipantes {
 export function agruparUpdatesParticipantes(
   ajustes: readonly AjusteConParticipante[],
 ): UpdateParticipantes[] {
-  const grupos = ajustes.reduce((acc, { participanteId, dto }) => {
+  // Map local: se muta mientras se arma, pero nunca sale de la función.
+  const grupos = new Map<
+    string,
+    { ids: string[]; montoAsignado: number; montoBonificado: number }
+  >();
+  for (const { participanteId, dto } of ajustes) {
     const clave = `${dto.montoAsignadoNuevo}|${dto.montoBonificadoNuevo}`;
-    const previo = acc.get(clave);
-    return new Map(acc).set(clave, {
-      ids: [...(previo?.ids ?? []), participanteId],
-      montoAsignado: dto.montoAsignadoNuevo,
-      montoBonificado: dto.montoBonificadoNuevo,
-    });
-  }, new Map<string, UpdateParticipantes>());
+    const grupo = grupos.get(clave);
+    if (grupo) {
+      grupo.ids.push(participanteId);
+    } else {
+      grupos.set(clave, {
+        ids: [participanteId],
+        montoAsignado: dto.montoAsignadoNuevo,
+        montoBonificado: dto.montoBonificadoNuevo,
+      });
+    }
+  }
   return [...grupos.values()];
 }
 
