@@ -1,4 +1,4 @@
-import { EstadoPago, TipoMovimiento } from '../../common/enums';
+import { EstadoPago, TipoMovimiento } from '../../../common/enums';
 
 /**
  * THE balance rule, defined once.

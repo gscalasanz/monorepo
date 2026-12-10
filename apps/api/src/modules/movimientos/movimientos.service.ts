@@ -41,7 +41,7 @@ import {
   crearMovimientosEnLote,
   validarReferenciasEnManager,
 } from './movimientos-lote';
-import { SALDO_PARAMS, SALDO_SUM_EXPRESSION } from './saldo.rules';
+import { SALDO_PARAMS, SALDO_SUM_EXPRESSION } from './saldo/saldo.rules';
 
 export type {
   CrearMovimientosEnLoteParams,
