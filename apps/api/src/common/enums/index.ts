@@ -7,6 +7,7 @@
  */
 export {
   AplicarPrecioCampamento,
+  ApiErrorCode,
   CajaType,
   CargoEducador,
   CategoriaMovimiento,

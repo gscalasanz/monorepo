@@ -13,6 +13,7 @@ contra `packages/shared/test/fixtures/wire-values.snapshot.json` por
 | Archivo | Exports |
 | --- | --- |
 | `persona.ts` | `PersonaType` (`protagonista`, `educador`, `externo`, `agrupacion`) · `EstadoPersona` · `Rama` · `CargoEducador` |
+| `api-error.ts` | `ApiErrorCode` (`saldo_insuficiente`): códigos de error de negocio en el cuerpo (`code`) que web interpreta |
 | `caja.ts` | `CajaType` (`grupo`, `rama_*` ×4, `personal`, `fondo_solidario`) |
 | `movimiento.ts` | `TipoMovimiento` · `ConceptoMovimiento` · `MedioPago` · `EstadoPago` · `CategoriaMovimiento` · `FiltroMovimientosCampamento` · `VENTA_DERIVED_CONCEPTOS` |
 | `inscripcion.ts` | `EstadoInscripcion` · `TipoInscripcion` · `TipoDeuda` |

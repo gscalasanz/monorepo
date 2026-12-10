@@ -47,6 +47,17 @@ para cambiar `costoPorPersona`/`costoEducadores` (`PATCH /campamentos/:id` los r
 | `CajasService.getOrCreateCajaPersonalConManager(manager, { propietarioId, nombrePropietario? })` | Caja personal dentro de una transacción abierta (si falla, la caja creada se revierte con el resto). | cambio de precio |
 | `CajasService.getOrCreateCajasPersonalesConManager(manager, personas)` | Versión en lote: devuelve `Map<propietarioId, Caja>` con 1 lectura + 1 chequeo de agrupaciones + 1 save (solo las faltantes), sin importar cuántas personas. | cambio de precio |
 | `MovimientosService.createManyWithManager(manager, { movimientos, registradoPorId? })` · `NuevoMovimiento` | Alta en lote dentro de una transacción: valida referencias con 1 query por entidad (mismos NotFound que `createWithManager`) y persiste en **un** INSERT; los ids vienen del llamador para insertar pares ya linkeados (`movimientoRelacionadoId`). | cambio de precio (excedentes) |
+## Backend: guarda de saldo
+
+`apps/api/src/modules/movimientos/saldo/`. Regla: **ninguna corrección (borrar o editar plata ya
+registrada) deja una caja con saldo negativo.** Todo camino que borra movimientos pasa por acá.
+
+| Símbolo | Archivo | Qué hace | Consumidores |
+| --- | --- | --- | --- |
+| `MovimientosService.revertirConManager(manager, ids)` | `movimientos.service.ts` | **Único** camino para borrar movimientos dentro de una transacción: bloquea las cajas (`FOR UPDATE`), chequea saldo y recién ahí hace soft delete. Pasar juntos todos los movimientos de una operación; ignora ids nulos o ya borrados. Reemplaza a `softRemoveWithManager`. | ventas, eventos, campamentos, inscripciones, bonificaciones |
+| `revertirMovimientos` · `assertNoDejaCajasEnNegativo(manager, cambios)` | `saldo-guard.ts` | Funciones detrás de lo anterior; `assertNoDejaCajasEnNegativo` sirve para correcciones (`update`): recibe `{ cajaId, delta }[]`. Solo bloquea lo que resta. | `MovimientosService` |
+| `efectoEnSaldo` · `SALDO_SUM_EXPRESSION` · `SALDO_PARAMS` · `cajasQueQuedanEnNegativo` | `saldo.rules.ts` | LA regla de saldo (pendientes no cuentan), en TS y en SQL, lado a lado. | `MovimientosService`, guarda |
+| `SaldoInsuficienteException` | `saldo-insuficiente.exception.ts` | 400 con `code: saldo_insuficiente` (`ApiErrorCode`) + `cajas[]` con los últimos egresos de cada una. Web lo muestra en el diálogo de confirmación. | guarda |
 
 ## Backend: auth
 

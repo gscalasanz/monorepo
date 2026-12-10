@@ -41,7 +41,16 @@ import {
   crearMovimientosEnLote,
   validarReferenciasEnManager,
 } from './movimientos-lote';
-import { SALDO_PARAMS, SALDO_SUM_EXPRESSION } from './saldo/saldo.rules';
+import { soloColumnas } from './movimiento-columnas';
+import {
+  SALDO_PARAMS,
+  SALDO_SUM_EXPRESSION,
+  efectoEnSaldo,
+} from './saldo/saldo.rules';
+import {
+  assertNoDejaCajasEnNegativo,
+  revertirMovimientos,
+} from './saldo/saldo-guard';
 
 export type {
   CrearMovimientosEnLoteParams,
@@ -561,6 +570,11 @@ export class MovimientosService {
     });
   }
 
+  /**
+   * Corrige un movimiento. Si el cambio le resta plata a su caja (bajar el
+   * monto de un ingreso, pasarlo a "pendiente de cobro", subir un egreso…),
+   * pasa por la guarda de saldo dentro de la transacción.
+   */
   async update(id: string, dto: UpdateMovimientoDto): Promise<Movimiento> {
     const movimiento = await this.findOne(id);
     assertPersonaAReembolsar({
@@ -568,12 +582,19 @@ export class MovimientosService {
       personaAReembolsarId:
         dto.personaAReembolsarId ?? movimiento.personaAReembolsarId,
     });
-    Object.assign(movimiento, dto);
-    return this.movimientoRepository.save(movimiento);
+    const actualizado = { ...soloColumnas(movimiento), ...dto };
+    const delta = efectoEnSaldo(actualizado) - efectoEnSaldo(movimiento);
+
+    return this.dataSource.transaction(async (manager) => {
+      await assertNoDejaCajasEnNegativo(manager, [
+        { cajaId: movimiento.cajaId, delta },
+      ]);
+      return manager.save(Movimiento, actualizado);
+    });
   }
 
   /**
-   * Soft delete a movimiento.
+   * Soft delete a movimiento, con guarda de saldo (ver revertirConManager).
    *
    * TRANSFERENCIA_ENTRE_CAJAS movimientos are a linked pair (egreso + ingreso,
    * see crearTransferencia) and skip the generic DeletionValidatorService
@@ -594,59 +615,38 @@ export class MovimientosService {
     if (!check.canDelete) {
       throw new BadRequestException(check.reason);
     }
-    await this.movimientoRepository.softRemove(movimiento);
+    await this.dataSource.transaction((manager) =>
+      revertirMovimientos(manager, [movimiento.id]),
+    );
   }
 
   /**
-   * Undoes a crearTransferencia() pair atomically: soft-removes both the
-   * egreso and the ingreso side of the transfer.
-   *
-   * Validated before opening the transaction: the ingreso's caja must still
-   * hold at least the transferred amount. Without this, deleting a transfer
-   * after part of its money was already spent (e.g. a bonificación paid out
-   * of the fondo solidario) would leave that caja's computed saldo negative.
+   * Undoes a crearTransferencia() pair atomically: reverts both the egreso
+   * and the ingreso side together. The saldo guard checks the destino caja:
+   * if part of the transferred money was already spent (e.g. a bonificación
+   * paid out of the fondo solidario) it rejects instead of leaving that
+   * caja's computed saldo negative.
    */
   private async removeTransferencia(movimiento: Movimiento): Promise<void> {
     const sibling = await this.movimientoRepository.findOne({
       where: { id: movimiento.movimientoRelacionadoId! },
     });
 
-    if (sibling) {
-      const ingreso =
-        movimiento.tipo === TipoMovimiento.INGRESO ? movimiento : sibling;
-      const saldoDestino = await this.calcularSaldo(ingreso.cajaId);
-      if (saldoDestino < Number(ingreso.monto)) {
-        throw new BadRequestException(
-          `No se puede eliminar la transferencia: la caja destino ya no tiene fondos suficientes (disponible: ${saldoDestino}, requerido: ${ingreso.monto})`,
-        );
-      }
-    }
-
-    await this.dataSource.transaction(async (manager) => {
-      await manager.softRemove(movimiento);
-      if (sibling) {
-        await manager.softRemove(sibling);
-      }
-    });
+    await this.dataSource.transaction((manager) =>
+      revertirMovimientos(manager, [movimiento.id, sibling?.id ?? null]),
+    );
   }
 
   /**
-   * Soft delete a movimiento using a caller-provided EntityManager so
-   * the operation participates in an outer transaction.
-   *
-   * Idempotent: if the row is already soft-deleted (`deletedAt IS NOT NULL`)
-   * the underlying UPDATE affects 0 rows and the call returns silently.
-   * This makes concurrent delete attempts safe without explicit locking.
+   * ÚNICO camino para revertir plata ya registrada, dentro de una transacción
+   * externa y con la guarda de saldo (saldo/saldo-guard.ts). Pasar juntos los
+   * movimientos de una misma operación; ids nulos o ya borrados se ignoran.
    */
-  async softRemoveWithManager(
+  async revertirConManager(
     manager: EntityManager,
-    id: string,
-  ): Promise<void> {
-    const movimiento = await manager.findOne(Movimiento, { where: { id } });
-    if (!movimiento) {
-      return;
-    }
-    await manager.softRemove(movimiento);
+    ids: readonly (string | null | undefined)[],
+  ): Promise<Movimiento[]> {
+    return revertirMovimientos(manager, ids);
   }
 
   // ----- create helpers (private) -----

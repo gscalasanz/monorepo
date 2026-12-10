@@ -17,6 +17,14 @@ import {
   CategoriaMovimiento,
 } from '../../common/enums';
 import { CreateMovimientoDto } from './dtos/create-movimiento.dto';
+import {
+  assertNoDejaCajasEnNegativo,
+  revertirMovimientos,
+} from './saldo/saldo-guard';
+
+jest.mock('./saldo/saldo-guard');
+const mockRevertir = jest.mocked(revertirMovimientos);
+const mockAssertSaldo = jest.mocked(assertNoDejaCajasEnNegativo);
 
 describe('MovimientosService', () => {
   let service: MovimientosService;
@@ -25,6 +33,7 @@ describe('MovimientosService', () => {
   let personasService: jest.Mocked<PersonasService>;
   let dataSource: jest.Mocked<DataSource>;
   let deletionValidator: jest.Mocked<DeletionValidatorService>;
+  let txManager: { save: jest.Mock };
 
   const mockCaja = { id: 'caja-uuid' };
   const mockPersona = { id: 'persona-uuid', nombre: 'Juan Scout' };
@@ -63,6 +72,16 @@ describe('MovimientosService', () => {
     const mockDataSource = {
       transaction: jest.fn(),
     };
+    txManager = {
+      save: jest.fn((_target: unknown, entity: unknown) =>
+        Promise.resolve(entity),
+      ),
+    };
+    mockDataSource.transaction.mockImplementation(
+      async (cb: (m: unknown) => Promise<unknown>) => cb(txManager),
+    );
+    mockRevertir.mockReset().mockResolvedValue([]);
+    mockAssertSaldo.mockReset().mockResolvedValue(undefined);
 
     const mockDeletionValidator = {
       canDeleteMovimiento: jest.fn().mockResolvedValue({ canDelete: true }),
@@ -429,7 +448,7 @@ describe('MovimientosService', () => {
           estadoPago: EstadoPago.PENDIENTE_REEMBOLSO,
         }),
       ).rejects.toThrow(BadRequestException);
-      expect(movimientoRepository.save).not.toHaveBeenCalled();
+      expect(txManager.save).not.toHaveBeenCalled();
     });
 
     it('acepta pendiente_reembolso cuando el update trae la persona', async () => {
@@ -443,7 +462,76 @@ describe('MovimientosService', () => {
         personaAReembolsarId: 'persona-uuid',
       });
 
-      expect(movimientoRepository.save).toHaveBeenCalled();
+      expect(txManager.save).toHaveBeenCalled();
+    });
+  });
+
+  describe('update - guarda de saldo', () => {
+    beforeEach(() => {
+      movimientoRepository.findOne.mockResolvedValue({
+        ...mockMovimiento,
+      } as Movimiento);
+    });
+
+    it('bajar el monto de un ingreso cobrado resta la diferencia en su caja', async () => {
+      await service.update('mov-uuid', { monto: 400 });
+
+      expect(mockAssertSaldo).toHaveBeenCalledWith(txManager, [
+        { cajaId: 'caja-uuid', delta: -600 },
+      ]);
+    });
+
+    it('pasar un ingreso cobrado a pendiente de cobro le saca todo el monto', async () => {
+      await service.update('mov-uuid', {
+        estadoPago: EstadoPago.PENDIENTE_COBRO,
+      });
+
+      expect(mockAssertSaldo).toHaveBeenCalledWith(txManager, [
+        { cajaId: 'caja-uuid', delta: -1000 },
+      ]);
+    });
+
+    it('si la caja quedaría en negativo, propaga el rechazo y no guarda', async () => {
+      mockAssertSaldo.mockRejectedValueOnce(
+        new BadRequestException('saldo insuficiente'),
+      );
+
+      await expect(service.update('mov-uuid', { monto: 1 })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(txManager.save).not.toHaveBeenCalled();
+    });
+
+    it('guarda solo columnas: una relación cargada no pisa el FK que cambió', async () => {
+      movimientoRepository.findOne.mockResolvedValue({
+        ...mockMovimiento,
+        estadoPago: EstadoPago.PENDIENTE_REEMBOLSO,
+        personaAReembolsarId: 'persona-a',
+        personaAReembolsar: { id: 'persona-a' },
+        caja: { id: 'caja-uuid' },
+        responsable: { id: 'persona-uuid' },
+      } as unknown as Movimiento);
+
+      await service.update('mov-uuid', { personaAReembolsarId: 'persona-b' });
+
+      const [, guardado] = txManager.save.mock.calls[0] as [
+        unknown,
+        Record<string, unknown>,
+      ];
+      expect(guardado.personaAReembolsarId).toBe('persona-b');
+      expect(guardado).not.toHaveProperty('personaAReembolsar');
+      expect(guardado).not.toHaveProperty('caja');
+      expect(guardado).not.toHaveProperty('responsable');
+    });
+
+    it('no muta el movimiento leído: guarda una copia con los cambios', async () => {
+      const original = { ...mockMovimiento } as Movimiento;
+      movimientoRepository.findOne.mockResolvedValue(original);
+
+      const result = await service.update('mov-uuid', { monto: 400 });
+
+      expect(original.monto).toBe(1000);
+      expect(result.monto).toBe(400);
     });
   });
 
@@ -924,8 +1012,19 @@ describe('MovimientosService', () => {
       expect(deletionValidator.canDeleteMovimiento).toHaveBeenCalledWith(
         'mov-uuid',
       );
-      expect(movimientoRepository.softRemove).toHaveBeenCalledWith(
-        mockMovimientoNormal,
+      expect(mockRevertir).toHaveBeenCalledWith(txManager, ['mov-uuid']);
+    });
+
+    it('si la caja quedaría en negativo, propaga el rechazo de la guarda', async () => {
+      movimientoRepository.findOne.mockResolvedValue(
+        mockMovimientoNormal as Movimiento,
+      );
+      mockRevertir.mockRejectedValueOnce(
+        new BadRequestException('saldo insuficiente'),
+      );
+
+      await expect(service.remove('mov-uuid')).rejects.toBeInstanceOf(
+        BadRequestException,
       );
     });
 
@@ -941,7 +1040,7 @@ describe('MovimientosService', () => {
       await expect(service.remove('mov-uuid')).rejects.toBeInstanceOf(
         BadRequestException,
       );
-      expect(movimientoRepository.softRemove).not.toHaveBeenCalled();
+      expect(mockRevertir).not.toHaveBeenCalled();
     });
 
     describe('transferencia entre cajas (par egreso/ingreso)', () => {
@@ -962,17 +1061,7 @@ describe('MovimientosService', () => {
         movimientoRelacionadoId: 'mov-egreso-uuid',
       };
 
-      let mockManager: { softRemove: jest.Mock };
-
-      beforeEach(() => {
-        mockManager = { softRemove: jest.fn().mockResolvedValue(undefined) };
-        (dataSource.transaction as unknown as jest.Mock).mockImplementation(
-          async (cb: (m: unknown) => Promise<unknown>) => cb(mockManager),
-        );
-        jest.spyOn(service, 'calcularSaldo').mockResolvedValue(500);
-      });
-
-      it('elimina el par egreso+ingreso atomicamente sin pasar por el validador generico', async () => {
+      it('revierte el par egreso+ingreso junto, con guarda, sin pasar por el validador generico', async () => {
         movimientoRepository.findOne
           .mockResolvedValueOnce(mockEgresoTransferencia as Movimiento) // findOne(id)
           .mockResolvedValueOnce(mockIngresoTransferencia as Movimiento); // sibling lookup
@@ -980,14 +1069,11 @@ describe('MovimientosService', () => {
         await service.remove('mov-egreso-uuid');
 
         expect(deletionValidator.canDeleteMovimiento).not.toHaveBeenCalled();
-        expect(dataSource.transaction).toHaveBeenCalled();
-        expect(mockManager.softRemove).toHaveBeenCalledWith(
-          mockEgresoTransferencia,
-        );
-        expect(mockManager.softRemove).toHaveBeenCalledWith(
-          mockIngresoTransferencia,
-        );
-        expect(mockManager.softRemove).toHaveBeenCalledTimes(2);
+        expect(mockRevertir).toHaveBeenCalledTimes(1);
+        expect(mockRevertir).toHaveBeenCalledWith(txManager, [
+          'mov-egreso-uuid',
+          'mov-ingreso-uuid',
+        ]);
       });
 
       it('funciona igual si se llama remove() sobre el lado ingreso del par', async () => {
@@ -997,32 +1083,36 @@ describe('MovimientosService', () => {
 
         await service.remove('mov-ingreso-uuid');
 
-        expect(mockManager.softRemove).toHaveBeenCalledTimes(2);
+        expect(mockRevertir).toHaveBeenCalledWith(txManager, [
+          'mov-ingreso-uuid',
+          'mov-egreso-uuid',
+        ]);
       });
 
-      it('rechaza con BadRequestException si la caja destino ya no tiene fondos suficientes', async () => {
+      it('rechaza si la caja destino ya no tiene fondos (lo decide la guarda)', async () => {
         movimientoRepository.findOne
           .mockResolvedValueOnce(mockEgresoTransferencia as Movimiento)
           .mockResolvedValueOnce(mockIngresoTransferencia as Movimiento);
-        jest.spyOn(service, 'calcularSaldo').mockResolvedValue(100);
+        mockRevertir.mockRejectedValueOnce(
+          new BadRequestException('saldo insuficiente'),
+        );
 
         await expect(service.remove('mov-egreso-uuid')).rejects.toBeInstanceOf(
           BadRequestException,
         );
-        expect(dataSource.transaction).not.toHaveBeenCalled();
       });
 
-      it('si el sibling ya fue borrado (soft-deleted), elimina solo el movimiento restante', async () => {
+      it('si el sibling ya fue borrado (soft-deleted), revierte solo el movimiento restante', async () => {
         movimientoRepository.findOne
           .mockResolvedValueOnce(mockEgresoTransferencia as Movimiento)
           .mockResolvedValueOnce(null);
 
         await service.remove('mov-egreso-uuid');
 
-        expect(mockManager.softRemove).toHaveBeenCalledTimes(1);
-        expect(mockManager.softRemove).toHaveBeenCalledWith(
-          mockEgresoTransferencia,
-        );
+        expect(mockRevertir).toHaveBeenCalledWith(txManager, [
+          'mov-egreso-uuid',
+          null,
+        ]);
       });
     });
   });

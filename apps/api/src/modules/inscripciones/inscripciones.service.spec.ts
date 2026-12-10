@@ -92,6 +92,7 @@ describe('InscripcionesService', () => {
             findByRelatedEntity: jest.fn().mockResolvedValue([]),
             findByInscripcionIds: jest.fn().mockResolvedValue(new Map()),
             create: jest.fn(),
+            revertirConManager: jest.fn().mockResolvedValue([]),
           },
         },
         {
@@ -1048,46 +1049,51 @@ describe('InscripcionesService', () => {
       movimientoRelacionadoId: null,
     };
 
-    const mockSoftDeleteManager = (): jest.Mock => {
-      const softDelete = jest.fn().mockResolvedValue(undefined);
-      dataSource.transaction.mockImplementation(async (cb: unknown) =>
-        (cb as (m: unknown) => Promise<unknown>)({ softDelete }),
-      );
-      return softDelete;
-    };
-
     beforeEach(() => {
       repository.findOne.mockResolvedValue(mockInscripcion as Inscripcion);
+      dataSource.transaction.mockImplementation(async (cb: unknown) =>
+        (cb as (m: unknown) => Promise<unknown>)({}),
+      );
     });
 
-    it('soft-deletes the payment movimiento of the inscripcion', async () => {
+    it('revierte el movimiento de pago de la inscripción con guarda de saldo', async () => {
       movimientosService.findByRelatedEntity.mockResolvedValue([
         pagoIngreso,
       ] as never);
-      const softDelete = mockSoftDeleteManager();
 
       await service.eliminarPago('inscripcion-uuid', 'mov-ingreso');
 
-      expect(softDelete).toHaveBeenCalledTimes(1);
-      expect(softDelete).toHaveBeenCalledWith(expect.anything(), {
-        id: 'mov-ingreso',
-      });
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
+        expect.anything(),
+        ['mov-ingreso'],
+      );
     });
 
-    it('also reverts the linked saldo personal egreso', async () => {
+    it('revierte junto el egreso de saldo personal linkeado', async () => {
       movimientosService.findByRelatedEntity.mockResolvedValue([
         { ...pagoIngreso, movimientoRelacionadoId: 'mov-egreso-personal' },
       ] as never);
-      const softDelete = mockSoftDeleteManager();
 
       await service.eliminarPago('inscripcion-uuid', 'mov-ingreso');
 
-      expect(softDelete).toHaveBeenCalledWith(expect.anything(), {
-        id: 'mov-ingreso',
-      });
-      expect(softDelete).toHaveBeenCalledWith(expect.anything(), {
-        id: 'mov-egreso-personal',
-      });
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
+        expect.anything(),
+        ['mov-ingreso', 'mov-egreso-personal'],
+      );
+    });
+
+    it('si la caja ya gastó esa plata, propaga el rechazo de saldo', async () => {
+      movimientosService.findByRelatedEntity.mockResolvedValue([
+        pagoIngreso,
+      ] as never);
+      (
+        movimientosService.revertirConManager as jest.Mock
+      ).mockRejectedValueOnce(new BadRequestException('saldo insuficiente'));
+
+      await expect(
+        service.eliminarPago('inscripcion-uuid', 'mov-ingreso'),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('rejects a movimiento that is not a payment of this inscripcion', async () => {
@@ -1098,12 +1104,11 @@ describe('InscripcionesService', () => {
           concepto: ConceptoMovimiento.BONIFICACION_RECIBIDA,
         },
       ] as never);
-      const softDelete = mockSoftDeleteManager();
 
       await expect(
         service.eliminarPago('inscripcion-uuid', 'mov-bonif'),
       ).rejects.toThrow(NotFoundException);
-      expect(softDelete).not.toHaveBeenCalled();
+      expect(movimientosService.revertirConManager).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundException when the inscripcion does not exist', async () => {

@@ -141,7 +141,7 @@ describe('EventosService', () => {
     const mockMovimientosService = {
       create: jest.fn(),
       createWithManager: jest.fn().mockResolvedValue({ id: 'movimiento-uuid' }),
-      softRemoveWithManager: jest.fn().mockResolvedValue(undefined),
+      revertirConManager: jest.fn().mockResolvedValue([]),
       findByRelatedEntity: jest.fn(),
     };
 
@@ -304,6 +304,23 @@ describe('EventosService', () => {
         expect(fakeManager.softRemove).toHaveBeenCalledWith(mockEvento);
       });
 
+      it('si alguna cuenta ya usó la plata de las ventas, no borra nada', async () => {
+        eventoRepository.findOne.mockResolvedValue(mockEvento as Evento);
+        fakeManager.createQueryBuilder.mockReturnValue({
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue([{ id: 'mov-uuid' }]),
+        });
+        movimientosService.revertirConManager.mockRejectedValueOnce(
+          new BadRequestException('saldo insuficiente'),
+        );
+
+        await expect(service.remove('evento-uuid')).rejects.toThrow(
+          BadRequestException,
+        );
+        expect(fakeManager.softRemove).not.toHaveBeenCalled();
+      });
+
       it('should cascade delete ventas and productos when removing evento', async () => {
         const ventas = [mockVenta as VentaProducto];
         const productos = [mockProducto as Producto];
@@ -331,7 +348,7 @@ describe('EventosService', () => {
         const callOrder: string[] = [];
         const ventas = [mockVenta as VentaProducto];
         const productos = [mockProducto as Producto];
-        const movimientos = [{ id: 'mov-uuid' }];
+        const movimientos = [{ id: 'mov-uuid' }, { id: 'mov-recupero-uuid' }];
 
         eventoRepository.findOne.mockResolvedValue(mockEvento as Evento);
         deletionValidator.canDeleteEvento.mockResolvedValue({
@@ -351,9 +368,14 @@ describe('EventosService', () => {
           return Promise.resolve([]);
         });
 
+        movimientosService.revertirConManager.mockImplementation(
+          (_manager: unknown, ids: readonly (string | null | undefined)[]) => {
+            callOrder.push(`movimientos:${ids.join(',')}`);
+            return Promise.resolve([]);
+          },
+        );
         fakeManager.softRemove.mockImplementation((arg: unknown) => {
-          if (arg === movimientos) callOrder.push('movimientos');
-          else if (arg === ventas) callOrder.push('ventas');
+          if (arg === ventas) callOrder.push('ventas');
           else if (arg === productos) callOrder.push('productos');
           else callOrder.push('evento');
           return Promise.resolve(undefined);
@@ -361,8 +383,9 @@ describe('EventosService', () => {
 
         await service.remove('evento-uuid');
 
+        // Los movimientos de ventas pasan por la guarda de saldo, todos juntos.
         expect(callOrder).toEqual([
-          'movimientos',
+          'movimientos:mov-uuid,mov-recupero-uuid',
           'ventas',
           'productos',
           'evento',

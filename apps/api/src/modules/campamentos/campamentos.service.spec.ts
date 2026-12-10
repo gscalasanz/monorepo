@@ -104,6 +104,7 @@ describe('CampamentosService', () => {
     const mockMovimientosService = {
       create: jest.fn(),
       findByRelatedEntity: jest.fn().mockResolvedValue([]),
+      revertirConManager: jest.fn().mockResolvedValue([]),
     };
 
     const mockDeletionValidator = {
@@ -1688,6 +1689,10 @@ describe('CampamentosService', () => {
 
       expect(result.movimientosEliminados).toEqual(['mov-ingreso-uuid']);
       expect(result.montoRevertido).toBe(10000);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
+        expect.anything(),
+        ['mov-ingreso-uuid'],
+      );
     });
 
     it('should delete both ingreso and related egreso when linked', async () => {
@@ -1707,6 +1712,29 @@ describe('CampamentosService', () => {
       expect(result.movimientosEliminados).toContain('mov-ingreso-saldo-uuid');
       expect(result.movimientosEliminados).toContain('mov-egreso-uuid');
       expect(result.movimientosEliminados).toHaveLength(2);
+      // Ingreso (caja grupo) y egreso (cuenta personal) se revierten juntos,
+      // con la guarda de saldo mirando ambas cajas.
+      expect(movimientosService.revertirConManager).toHaveBeenCalledTimes(1);
+      expect(movimientosService.revertirConManager).toHaveBeenCalledWith(
+        expect.anything(),
+        ['mov-ingreso-saldo-uuid', 'mov-egreso-uuid'],
+      );
+    });
+
+    it('si la caja grupo ya gastó esa plata, propaga el rechazo de saldo', async () => {
+      campamentoRepository.findOne.mockResolvedValue(
+        mockCampamento as Campamento,
+      );
+      movimientosService.findByRelatedEntity.mockResolvedValue([
+        mockMovimientoIngreso,
+      ]);
+      (
+        movimientosService.revertirConManager as jest.Mock
+      ).mockRejectedValueOnce(new BadRequestException('saldo insuficiente'));
+
+      await expect(
+        service.eliminarPagoCampamento('campamento-uuid', 'mov-ingreso-uuid'),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should throw NotFoundException when movimiento not found', async () => {

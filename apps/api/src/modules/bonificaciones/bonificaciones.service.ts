@@ -150,10 +150,11 @@ export class BonificacionesService {
 
   /**
    * Revierte una bonificación: borra (soft) el egreso del fondo y su
-   * contraparte en la caja grupo, vía MovimientosService.softRemoveWithManager
-   * (idempotente, pensado para transacciones externas — ver Task 2.1).
-   *
-   * Nunca puede fallar por saldo: devolver plata al fondo siempre es seguro.
+   * contraparte en la caja grupo, juntos y vía
+   * MovimientosService.revertirConManager (pensado para transacciones
+   * externas). Devolver plata al fondo siempre suma, pero sacarle el ingreso a
+   * la caja grupo puede dejarla en negativo si ya la gastó: en ese caso la
+   * guarda de saldo rechaza y no se revierte nada.
    */
   async revertirConManager(
     manager: EntityManager,
@@ -174,12 +175,9 @@ export class BonificacionesService {
       );
     }
 
-    await this.movimientosService.softRemoveWithManager(manager, egreso.id);
-    if (egreso.movimientoRelacionadoId) {
-      await this.movimientosService.softRemoveWithManager(
-        manager,
-        egreso.movimientoRelacionadoId,
-      );
-    }
+    await this.movimientosService.revertirConManager(manager, [
+      egreso.id,
+      egreso.movimientoRelacionadoId ?? null,
+    ]);
   }
 }
