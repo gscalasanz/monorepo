@@ -14,6 +14,7 @@ import { CONFIRM_COPY } from '@/shared/confirm/copy';
 import type { ActiveConfirm } from '@/shared/confirm/confirm-store';
 import { ConfirmDetails } from '@/shared/confirm/confirm-details';
 import { ConfirmFooter } from '@/shared/confirm/confirm-footer';
+import { SaldoInsuficienteDetails } from '@/shared/confirm/saldo-insuficiente/saldo-insuficiente-details';
 import { useConfirmFlow, type ConfirmPhase } from '@/shared/confirm/use-confirm-flow';
 import { cn } from '@/shared/lib/utils';
 
@@ -57,7 +58,12 @@ export function ConfirmDialogView({ active }: { active: ActiveConfirm }) {
 
   return (
     <AlertDialog open onOpenChange={(open) => !open && flow.onCancel()}>
-      <AlertDialogContent className="bg-surface-raised shadow-lg sm:max-w-md">
+      <AlertDialogContent
+        className={cn(
+          'bg-surface-raised shadow-lg',
+          flow.saldoInsuficiente ? 'sm:max-w-lg' : 'sm:max-w-md',
+        )}
+      >
         <AlertDialogHeader>
           <AlertDialogMedia className={cn(destructive ? 'bg-danger-soft' : 'bg-brand-soft')}>
             <PhaseIcon phase={flow.phase} destructive={destructive} />
@@ -73,6 +79,9 @@ export function ConfirmDialogView({ active }: { active: ActiveConfirm }) {
         {flow.phase === 'confirm' && <ConfirmDetails active={active} />}
         {flow.phase === 'error' && flow.hint && (
           <p className="text-ink-muted text-sm">{flow.hint}</p>
+        )}
+        {flow.phase === 'error' && flow.saldoInsuficiente && (
+          <SaldoInsuficienteDetails cajas={flow.saldoInsuficiente} onNavigate={flow.onCancel} />
         )}
         {flow.phase !== 'success' && <ConfirmFooter active={active} flow={flow} />}
       </AlertDialogContent>

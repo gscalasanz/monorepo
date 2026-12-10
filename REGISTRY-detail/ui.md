@@ -44,6 +44,10 @@ en `localStorage['scout-theme-preference']` (misma clave que Angular) y aplica `
 (confirmar → procesando → éxito/error con pista): `confirmDialog.run({ ..., action })` y
 `confirmDialog.runDelete(entidad, { action, warning? })` → `Promise<{ confirmed, error? }>`.
 `<ConfirmDialogHost/>` va una vez en el root layout.
+Si la acción falla con `saldo_insuficiente` (api), la fase de error lista por caja los últimos
+egresos con link a su campamento/inscripción/evento (`saldo-insuficiente/`:
+`saldoInsuficienteOf(error)`, `pertenenciaDe`, `SaldoInsuficienteDetails`). Gratis para todo
+borrado que use `run`/`runDelete`.
 
 ## Layout — `shared/layout/`
 

@@ -44,7 +44,7 @@
 | `calculateEventProfit` · `calculateProfitBySeller` | domain (web/evento) | `apps/web/src/shared/domain/evento/profit.ts` |
 | `CambioPrecioCampamentoService` (`preview` · `aplicar`) — `POST /campamentos/:id/cambio-precio[/preview]` | api (backend/campamentos) | `apps/api/src/modules/campamentos/services/cambio-precio-campamento.service.ts` → [api](./REGISTRY-detail/api.md#backend-cambio-de-precio-de-campamento) |
 | `cn` | ui (lib) | `apps/web/src/shared/lib/utils.ts` → [ui](./REGISTRY-detail/ui.md#cn--sharedlibutilsts) |
-| `confirmDialog` · `ConfirmDialogHost` · `errorHintFor` | ui (feedback) | `apps/web/src/shared/confirm/` → [ui](./REGISTRY-detail/ui.md#confirmación--sharedconfirm) |
+| `confirmDialog` · `ConfirmDialogHost` · `errorHintFor` · `saldoInsuficienteOf` · `SaldoInsuficienteDetails` | ui (feedback) | `apps/web/src/shared/confirm/` → [ui](./REGISTRY-detail/ui.md#confirmación--sharedconfirm) |
 | `createFakeFetch` | testing | `apps/web/src/shared/api/testing/fake-fetch.ts` → [testing](./REGISTRY-detail/testing.md) |
 | `dateOnlyTransformer` (columnas `date`) | api (backend) | `apps/api/src/common/utils/date-only.transformer.ts` → [api](./REGISTRY-detail/api.md#backend-common) |
 | `decimalSchema` · `nullableField` · `paginatedSchema` · `PaginatedResponse<T>` | domain (web/common) | `apps/web/src/shared/domain/common/` → [domain](./REGISTRY-detail/domain.md#common) |
